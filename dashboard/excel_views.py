@@ -1,5 +1,7 @@
 """Reusable sponsor-table and Plotly rendering; all cell mappings live outside the UI."""
 
+import re
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -10,6 +12,7 @@ from dashboard.styles.theme import (
     BACKGROUND,
     CONFIG,
     NEGATIVE,
+    PLUM,
     SURFACE,
     TEXT,
     base_table_style,
@@ -27,12 +30,31 @@ from src.providers.excel import load_mapping
 from src.settings import settings
 
 
-def format_cell(cell):
+def excel_decimals(fmt):
+    match = re.search(r"0\.(0+)", fmt.split(";")[0])
+    return len(match.group(1)) if match else 0
+
+
+def format_exact(value, fmt):
+    """Excel number format as saved: decimals, $ prefix and x multiples ("0.0\\x", '0.0"x"')."""
+    if fmt == "General" or "%" in fmt or not re.search(r"[0#]", fmt):
+        return None
+    decimals = excel_decimals(fmt)
+    sign = "-" if value < 0 else ""
+    body = f"{abs(value):,.{decimals}f}"
+    if re.search(r'(\\x|"x"|"×")\s*$', fmt.split(";")[0], re.IGNORECASE):
+        return f"{sign}{body}x"
+    return f"{sign}{'$' if '$' in fmt else ''}{body}"
+
+
+def format_cell(cell, exact=False):
     value, fmt = cell["value"], cell["format"]
     if value is None:
         return ""
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         return str(value)
+    if exact and (text := format_exact(value, fmt)) is not None:
+        return text
     if "%" in fmt:
         decimals = len(fmt.split("%", 1)[0].split(".")[-1]) if "." in fmt else 0
         return f"{value:.{min(decimals, 3)}%}"
@@ -171,12 +193,19 @@ def render_section(title):
     for table in section["tables"]:
         st.subheader(table["title"])
         financial_table(
-            table_frame(table),
+            table_frame(table, exact_formats=theme_for(title).sponsor),
+            theme_for(title),
             hide_index=True,
             width="stretch",
             alt=table["title"],
             column_config=table_columns(table),
         )
+        if table.get("derived_differences"):
+            st.caption(
+                "Italic values are calculated by the dashboard as "
+                + table.get("derived_label", "the difference of the mapped cells")
+                + "; the saved workbook leaves those cells blank."
+            )
         st.caption(
             f"Source: {provenance.describe(saved_sources(table))} · sheet {table['sheet']} · as of {table['as_of'] or 'not supplied (undated snapshot)'} · number formats retained"
         )
@@ -211,12 +240,49 @@ def render_section(title):
     return True
 
 
-def table_frame(table, *, mapped_headers=False):
+def derive_cells(table):
+    """Fill blank cells named in the mapping's ``derived_differences`` as minuend − subtrahend,
+    using the minuend's number format. Saved values are never overwritten."""
+    spec = table.get("derived_differences") or {}
+    if not spec:
+        return table["rows"]
+    by_cell = {c["cell"]: c for row in table["rows"] for c in row}
+    rows = []
+    for row in table["rows"]:
+        output = []
+        for cell in row:
+            pair = spec.get(cell["cell"])
+            if pair and cell["value"] is None:
+                a, b = (by_cell.get(ref, {}).get("value") for ref in pair)
+                numeric = all(
+                    isinstance(v, (int, float)) and not isinstance(v, bool) for v in (a, b)
+                )
+                if numeric:
+                    cell = {
+                        **cell,
+                        "value": a - b,
+                        "format": by_cell[pair[0]]["format"],
+                        "derived": True,
+                    }
+            output.append(cell)
+        rows.append(output)
+    return rows
+
+
+def row_number(row):
+    return int("".join(filter(str.isdigit, row[0]["cell"]))) if row else 0
+
+
+def table_frame(table, *, mapped_headers=False, exact_formats=False):
     columns = table.get("display_columns")
     if not columns:
-        return pd.DataFrame([[format_cell(c) for c in row] for row in table["rows"]])
+        return pd.DataFrame([[format_cell(c, exact_formats) for c in row] for row in table["rows"]])
+    skip = set(table.get("skip_rows", ()))
+    header_rows = set(table.get("header_rows", ()))
     values, styles = [], []
-    for row in table["rows"]:
+    for row in derive_cells(table):
+        if row_number(row) in skip:
+            continue
         if (
             mapped_headers
             and row
@@ -245,7 +311,7 @@ def table_frame(table, *, mapped_headers=False):
         )
         for (col, _), cell in zip(columns, visible, strict=True):
             number = isinstance(cell["value"], (int, float)) and not isinstance(cell["value"], bool)
-            text = format_cell(cell)
+            text = format_cell(cell, exact_formats)
             heatmap = number and (
                 (mapped_headers and col in table.get("heatmap_columns", ()))
                 or (
@@ -268,6 +334,10 @@ def table_frame(table, *, mapped_headers=False):
                 style += "; " + signed_style(cell["value"])
             if benchmark:
                 style += "; font-weight: 700"
+            if cell.get("derived"):
+                style += "; font-style: italic"
+            if row_number(row) in header_rows:
+                style += f"; background-color: {PLUM}; color: #FFFFFF; font-weight: 700"
             if signal and col == current_column:
                 text += " · Signal present"
                 style += f"; color: {NEGATIVE}; font-weight: 700"

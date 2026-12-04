@@ -100,7 +100,7 @@ def render_additional_workbook_page(title, theme, *, fallback=False):
     for table in section["tables"]:
         st.subheader(table["title"])
         financial_table(
-            table_frame(table, mapped_headers=True),
+            table_frame(table, mapped_headers=True, exact_formats=theme.sponsor),
             theme,
             hide_index=True,
             width="stretch",

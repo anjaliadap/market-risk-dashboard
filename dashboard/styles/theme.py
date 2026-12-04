@@ -3,7 +3,7 @@
 import hashlib
 import json
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 from pathlib import Path
 
@@ -36,6 +36,69 @@ class Theme:
     accent: str
     soft: str
     palette: tuple[str, ...] = PALETTE
+    sponsor: bool = False
+
+
+# Sponsor formatting, taken from the PCM - Monthly Market & Risk Monitor workbook itself:
+# chart series use plum / mint / slate with 2.25pt solid lines; tables have plum header
+# rows with white bold text, centered values and Times New Roman. Applied to the pages below.
+SPONSOR_PAGES = frozenset(
+    {
+        "Valuation",
+        "P/E vs Forward Returns",
+        "Cash Returns",
+        "M&A & IPOs",
+        "Banks",
+        "Housing",
+        "Energy",
+        "Consumer",
+    }
+)
+PLUM, MINT, SLATE = "#4C0038", "#7BCBB6", "#455667"
+# Three workbook colors first; lighter/darker shades of the same family for 4+ series.
+SPONSOR_PALETTE = (PLUM, MINT, SLATE, "#A0567F", "#3F8F7C", "#8E9DAC")
+SPONSOR_FONT = '"Times New Roman", Times, serif'
+# Workbook series keep the exact color Excel gives them (chart XML, Dec 2026 workbook).
+SPONSOR_SERIES = {
+    **dict.fromkeys(
+        [
+            "ncos",
+            "affordability",
+            "existing home sales",
+            "existing home median price",
+            "homeowners' equity",
+            "purchase applications",
+            "single-family starts",
+            "us oil production",
+            "oil rigs",
+            "efficiency",
+            "marcellus (bcfd)",
+            "gas rigs",
+            "hh debt service ratio",
+            "consumer credit outstanding",
+            "us personal savings rate",
+            "dividends",
+            "total %",
+            "value ($bn)",
+        ],
+        PLUM,
+    ),
+    **dict.fromkeys(
+        [
+            "30yr mortgage",
+            "existing home inventory",
+            "refi applications",
+            "single-family permits",
+            "wti",
+            "henry hub",
+            "us gas marketed production (bcf)",
+            "buybacks",
+            "deal count",
+        ],
+        MINT,
+    ),
+    **dict.fromkeys(["months of supply", "haynesville (bcfd)", "total"], SLATE),
+}
 
 
 THEMES = {
@@ -55,6 +118,8 @@ def theme_for(title, groups=None):
     category = next((name for name, titles in groups.items() if title in titles), "Market")
     if title in {"Workbook Administration", "Data Sources & System Status"}:
         category = "Operations"
+    if title in SPONSOR_PAGES:
+        return replace(THEMES[category], palette=SPONSOR_PALETTE, sponsor=True)
     return THEMES[category]
 
 
@@ -167,6 +232,10 @@ def financial_table(frame, theme=None, **kwargs):
         and data[c].dropna().astype(str).str.startswith(("https://", "http://")).all()
     }
     column_config.update(kwargs.pop("column_config", {}))
+    if theme is not None and theme.sponsor:
+        links = [c for c in column_config if str(c).lower() in {"source", "url", "endpoint"}]
+        sponsor_table(styled, links=links, alt=kwargs.get("alt"))
+        return
     st.dataframe(
         styled,
         hide_index=kwargs.pop("hide_index", True),
@@ -176,6 +245,66 @@ def financial_table(frame, theme=None, **kwargs):
         alt=kwargs.pop("alt", "Financial research table with source metadata"),
         **kwargs,
     )
+
+
+def sponsor_table(styled, *, links=(), alt=None):
+    """Static, full-length table in the sponsor's Excel style: no inner scrolling, all
+    columns centered, plum header with white bold text. Cell-level semantic colors stay."""
+    styled = styled.hide(axis="index")
+    if links:
+        styled = styled.format(
+            lambda url: (
+                f'<a href="{escape(str(url))}" target="_blank" rel="noopener">View source</a>'
+                if str(url).startswith(("https://", "http://"))
+                else escape(str(url))
+            ),
+            subset=list(links),
+        )
+    styled = styled.set_table_styles(
+        [
+            {
+                "selector": "",
+                "props": [
+                    ("width", "100%"),
+                    ("border-collapse", "collapse"),
+                    ("font-family", SPONSOR_FONT),
+                    ("font-size", "14px"),
+                    ("font-variant-numeric", "tabular-nums"),
+                ],
+            },
+            {
+                "selector": "th",
+                "props": [
+                    ("background-color", PLUM),
+                    ("color", "#FFFFFF"),
+                    ("font-weight", "700"),
+                    ("text-align", "center !important"),
+                    ("padding", "7px 10px"),
+                    ("border", f"1px solid {PLUM}"),
+                ],
+            },
+            {
+                "selector": "td",
+                "props": [
+                    ("text-align", "center !important"),
+                    ("padding", "6px 10px"),
+                    ("border-bottom", f"1px solid {BORDER}"),
+                ],
+            },
+        ],
+        overwrite=True,
+    )
+    label = f' aria-label="{escape(alt)}"' if alt else ""
+    st.html(f'<div class="sponsor-table" role="region"{label}>{styled.to_html()}</div>')
+
+
+def sponsor_color(name, used):
+    """Exact workbook color for a known series; otherwise the next unused palette color."""
+    key = " ".join(str(name or "").lower().split())
+    color = SPONSOR_SERIES.get(key)
+    if color is None or color in used:
+        color = next((c for c in SPONSOR_PALETTE if c not in used), SPONSOR_PALETTE[0])
+    return color
 
 
 def series_color(name):
@@ -232,6 +361,8 @@ def style_figure(figure, theme=None):
         height=420,
         hovermode="x unified",
     )
+    if theme is not None and theme.sponsor:
+        return sponsor_figure(figure)
     dashes = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot"]
     for index, trace in enumerate(figure.data):
         color = series_color(trace.name or index)
@@ -264,6 +395,50 @@ def style_figure(figure, theme=None):
         zerolinecolor=BORDER,
         automargin=True,
     )
+    for shape in figure.layout.shapes or []:
+        if shape.type == "line":
+            shape.line.color = NEGATIVE
+    return figure
+
+
+def sponsor_figure(figure):
+    """Workbook colors per series, solid 2.25pt lines, Times New Roman, no dash cycling."""
+    figure.update_layout(
+        colorway=list(SPONSOR_PALETTE),
+        font={"family": SPONSOR_FONT, "size": 13, "color": TEXT},
+        title={"font": {"family": SPONSOR_FONT, "size": 17, "color": TEXT}},
+        legend={"font": {"family": SPONSOR_FONT, "size": 13}},
+    )
+    # Dense bars under a line (rigs vs price, months of supply vs sales) hide the line:
+    # keep the workbook colors but lighten the bars so every series stays readable.
+    mixed = {"bar", "scatter"} <= {trace.type for trace in figure.data}
+    dense = any(trace.type == "bar" and len(trace.x or ()) > 40 for trace in figure.data)
+    used, previous = [], PLUM
+    for trace in figure.data:
+        if trace.type not in {"scatter", "bar"}:
+            continue
+        if str(trace.name or "").startswith("Linear fit"):
+            trace.update(line={"color": previous, "width": 2, "dash": "dot"})
+            continue
+        color = sponsor_color(trace.name, used)
+        used.append(color)
+        previous = color
+        if trace.type == "scatter":
+            trace.update(
+                line={"color": color, "width": 3, "dash": "solid"},
+                marker={"color": color, "size": 7},
+                hoverlabel={"bgcolor": SURFACE, "font_color": TEXT},
+            )
+        else:
+            trace.update(
+                marker={"color": color, "line": {"color": color, "width": 0}},
+                opacity=0.45 if mixed and dense else 1,
+                hoverlabel={"bgcolor": SURFACE, "font_color": TEXT},
+            )
+    figure.update_xaxes(
+        color=TEXT, tickfont={"color": TEXT}, showgrid=False, showline=True, linecolor=BORDER
+    )
+    figure.update_yaxes(color=TEXT, tickfont={"color": TEXT}, gridcolor=BORDER)
     for shape in figure.layout.shapes or []:
         if shape.type == "line":
             shape.line.color = NEGATIVE

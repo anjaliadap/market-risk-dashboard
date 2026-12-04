@@ -1295,7 +1295,40 @@
               "Current vs 2000 peak"
             ]
           ],
-          "signal_column": null
+          "signal_column": null,
+          "skip_rows": [
+            2
+          ],
+          "header_rows": [
+            3
+          ],
+          "derived_differences": {
+            "H4": [
+              "F4",
+              "C4"
+            ],
+            "H5": [
+              "F5",
+              "C5"
+            ],
+            "H6": [
+              "F6",
+              "C6"
+            ],
+            "H7": [
+              "F7",
+              "C7"
+            ],
+            "H8": [
+              "F8",
+              "C8"
+            ],
+            "H9": [
+              "F9",
+              "C9"
+            ]
+          },
+          "derived_label": "Current - 2000 peak (rows 4-9, the same formula the workbook uses in H10:H12)"
         }
       ]
     },
