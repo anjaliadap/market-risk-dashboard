@@ -17,7 +17,7 @@ MAPPING_PATH = Path(__file__).resolve().parents[2] / "config/excel_mapping.json"
 # Bump when the snapshot gains fields, so an unchanged workbook is re-imported once.
 # 2: per-series and per-table data sources (src/provenance.py).
 # 3: workbook origins stored as stable keys (display names come from config/providers.json).
-SNAPSHOT_SCHEMA = 3
+SNAPSHOT_SCHEMA = 4  # 4: table cells record Excel bold (row headers and labels)
 ERROR_PREFIXES = (
     "#N/A",
     "#REF!",
@@ -209,6 +209,7 @@ class ExcelWorkbookProvider:
                             "value": value,
                             "format": cell.number_format,
                             "formula": formula,
+                            "bold": bool(formulas[table["sheet"]][cell.coordinate].font.b),
                             "font_color": str(
                                 formulas[table["sheet"]][cell.coordinate].font.color.rgb
                             )

@@ -7,7 +7,6 @@ weights) whose failure-candidate share is above its historical mean.
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard.sections.common import render_workbook, workbook_section
@@ -99,7 +98,6 @@ def render(ctx, render_section):
             _as_of(ctx.title)
             _risk_board(ctx, frame)
             _matrix(ctx, frame)
-            _positioning(ctx, frame)
     with data_tab:
         if len(frame):
             ctx.table_view(frame, hide_index=True)
@@ -145,12 +143,13 @@ def _risk_board(ctx, frame):
     columns = st.columns(4)
     for i, (name, column) in enumerate(PORTFOLIOS.items()):
         risk = sectors[sectors[f"Rule position: {name}"] == "Risk"]
-        overweight_count = (sectors[f"Rule relative: {name}"] == "Overweight").sum()
         weight = pd.to_numeric(risk[column], errors="coerce").sum()
-        columns[2 * i].metric(f"{name}: sectors at 'Risk'", f"{len(risk)} of {overweight_count}")
+        # Out of every GICS sector (11), as the sponsor reads it, not out of overweights only.
+        columns[2 * i].metric(f"{name}: sectors at 'Risk'", f"{len(risk)} of {len(sectors)}")
         columns[2 * i].caption("Overweight sectors with above-average failure share")
         columns[2 * i + 1].metric(f"{name}: weight in 'Risk' sectors", f"{weight:.0%}")
-        columns[2 * i + 1].caption(", ".join(risk["Sector"]) or "None")
+        if len(risk):
+            columns[2 * i + 1].caption(", ".join(risk["Sector"]))
     mismatches = []
     for name in PORTFOLIOS:
         for _, row in sectors.iterrows():
@@ -196,64 +195,3 @@ def _matrix(ctx, frame):
     )
     ctx.table_view(styled, hide_index=True, alt="Failure candidates by sector and style")
     st.caption("Shares and weights in percent; trailing changes in percentage points.")
-
-
-def _positioning(ctx, frame):
-    st.subheader("Positioning versus failure risk")
-    name = st.segmented_control("Portfolio", list(PORTFOLIOS), default="OPP", key="fc_portfolio")
-    column = PORTFOLIOS[name or "OPP"]
-    sectors = frame[pd.to_numeric(frame["Weight: S&P"], errors="coerce").notna()].copy()
-    active = (
-        pd.to_numeric(sectors[column], errors="coerce")
-        - pd.to_numeric(sectors["Weight: S&P"], errors="coerce")
-    ) * 100
-    z = pd.to_numeric(sectors["Std. dev. from mean"], errors="coerce")
-    risk = (active > 0) & (z > 0)
-    left, right = st.columns(2)
-    with left:
-        fig = go.Figure(
-            go.Scatter(
-                x=active,
-                y=z,
-                mode="markers+text",
-                text=sectors["Sector"],
-                textposition="top center",
-                marker={"size": 11, "color": np.where(risk, "#B91C1C", "#475569")},
-                hovertemplate="%{text}<br>Active weight %{x:+.1f} pp<br>%{y:+.2f} std. dev."
-                "<extra></extra>",
-            )
-        )
-        fig.add_hline(y=0, line_width=1, line_color="#94A3B8")
-        fig.add_vline(x=0, line_width=1, line_color="#94A3B8")
-        fig.update_layout(
-            title=f"{name or 'OPP'}: active weight vs failure-share z-score (red = 'Risk')",
-            xaxis_title="Portfolio − S&P weight (pp)",
-            yaxis_title="Std. dev. from historical mean",
-            height=460,
-        )
-        ctx.chart(fig, key="fc_positioning")
-    with right:
-        bars = go.Figure(
-            [
-                go.Bar(
-                    y=frame["Sector"],
-                    x=pd.to_numeric(frame["Failure model"], errors="coerce") * 100,
-                    name="Latest",
-                    orientation="h",
-                ),
-                go.Bar(
-                    y=frame["Sector"],
-                    x=pd.to_numeric(frame["Historical mean"], errors="coerce") * 100,
-                    name="Historical mean",
-                    orientation="h",
-                ),
-            ]
-        )
-        bars.update_layout(
-            title="Failure-candidate share: latest vs historical mean (%)",
-            barmode="group",
-            height=460,
-            yaxis={"autorange": "reversed"},
-        )
-        ctx.chart(bars, key="fc_latest_vs_mean")
-    st.caption("Top-right quadrant: overweight sectors with more failure candidates than usual.")

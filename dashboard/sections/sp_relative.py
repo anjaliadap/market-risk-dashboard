@@ -11,11 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from dashboard.sections.common import (
-    chart_or_note,
-    clip,
-    line_figure,
     load,
-    lookback_start,
     page_tabs,
     refresh_controls,
     render_workbook,
@@ -23,9 +19,9 @@ from dashboard.sections.common import (
     sources_table,
     workbook_series,
 )
-from dashboard.sections.extras import add_reference, workbook_unavailable
-from src.analytics.empirical import deviation, reversion_levels
-from src.analytics.signals import percentile_rank, ratio
+from dashboard.sections.extras import workbook_unavailable
+from src.analytics.empirical import reversion_levels
+from src.analytics.signals import percentile_rank
 
 IDS = ["SP500", "DCOILWTICO", "USREC"]
 TABLE = [("SP500", "pct"), ("DCOILWTICO", "pct")]
@@ -76,8 +72,6 @@ def render(ctx, render_section):
         refresh_controls(ctx, IDS)
         if not workbook_unavailable(ctx.title):
             _summary(ctx)
-            _deviation(ctx)
-        _independent(ctx, data)
     with indicators_tab:
         snapshot_table(ctx, data, TABLE, "sp_relative_indicators.csv")
     with method_tab:
@@ -138,64 +132,3 @@ def _summary(ctx):
     for row in rows:
         ctx.table_view(pd.DataFrame([row]), hide_index=True)
     st.caption("Implied levels are arithmetic reference points (see Methodology), not forecasts.")
-
-
-def _deviation(ctx):
-    st.subheader("Distance from the 7-year average")
-    start = lookback_start("sp_relative", "Max")
-    lines = {}
-    for name, spec in PAIRS.items():
-        ratio_s, average, _ = _pair(ctx.title, spec)
-        lines[f"S&P ÷ {name.lower()}"] = clip(deviation(ratio_s, average), start)
-    fig = line_figure(
-        "DERIVED · Ratio versus its 7-year moving average (%)",
-        lines,
-        left_title="Percent above (+) / below (−) average",
-        zero=True,
-    )
-    if any(len(s.dropna()) for s in lines.values()):
-        ctx.chart(fig, key="sp_relative_deviation")
-    else:
-        st.info("UNAVAILABLE · Ratios or 7-year averages missing.")
-    left, right = st.columns(2)
-    for column, (name, spec) in zip((left, right), PAIRS.items(), strict=True):
-        ratio_s, _, _ = _pair(ctx.title, spec)
-        with column:
-            if ratio_s.empty:
-                continue
-            series = {f"S&P ÷ {name.lower()}": clip(ratio_s, start)}
-            fig = line_figure(
-                f"S&P 500 ÷ {name.lower()} with historical bands", series, left_title="Ratio (x)"
-            )
-            for q, label in ((0.1, "10th pct"), (0.5, "median"), (0.9, "90th pct")):
-                add_reference(fig, float(ratio_s.quantile(q)), label, dash="dot")
-            ctx.chart(fig, key=f"sp_relative_bands_{name.lower()}")
-
-
-def _independent(ctx, data):
-    st.subheader("Independent cross-check: S&P 500 ÷ WTI spot (FRED)")
-    empty = pd.Series(dtype=float)
-    fred_ratio = ratio(data.get("SP500", empty), data.get("DCOILWTICO", empty), 7)
-    monthly = fred_ratio.resample("ME").last().dropna() if len(fred_ratio) else empty
-    saved = workbook_series(ctx.title, PAIRS["Oil"]["ratio"])
-    start = monthly.index[0] - pd.DateOffset(months=1) if len(monthly) else None
-    left = {"FRED: S&P 500 ÷ WTI spot (month-end)": monthly}
-    right = {"Workbook: S&P 500 ÷ WTI CL1": clip(saved, start)} if len(saved) else {}
-    fig = line_figure(
-        "S&P 500 ÷ WTI: independent spot vs PCM - Monthly Market & Risk Monitor futures-based ratio",
-        {**left, **right},
-        left_title="Ratio (x)",
-    )
-    chart_or_note(
-        ctx,
-        fig,
-        [left, right],
-        "sp_relative_fred",
-        "FRED S&P 500 / WTI not ingested. Run `uv run python -m scripts.refresh_market`.",
-        data,
-        start,
-    )
-    st.caption(
-        "Same axis because both are S&P index points per USD/bbl; spot vs front-month futures "
-        "and month-end vs mid-month sampling explain small gaps. Series are never merged."
-    )

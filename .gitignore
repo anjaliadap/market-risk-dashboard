@@ -5,3 +5,10 @@ __pycache__/
 data/
 .env
 *.egg-info/
+# Sponsor workbooks stay local (load them via EXCEL_WORKBOOK_PATH)
+*.xlsx
+*.xlsm
+~$*
+.vscode/
+# Local presentation notes
+final_presentation_worksheet.md

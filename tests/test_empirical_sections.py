@@ -214,7 +214,7 @@ def frames(app):
 
 @pytest.mark.parametrize(
     "title,charts",
-    [("Momentum", 2), ("FC Data", 17), ("Failure Candidates", 2), ("S&P Relative", 6)],
+    [("Momentum", 1), ("FC Data", 14), ("Failure Candidates", 0), ("S&P Relative", 3)],
 )
 def test_page_with_snapshot(title, charts, database):
     seed_snapshot(database)
@@ -223,7 +223,9 @@ def test_page_with_snapshot(title, charts, database):
     assert app.title[0].value == title
     assert len(app.tabs) == 4
     assert app.tabs[0].label == "PCM - Monthly Market & Risk Monitor"
-    assert len(app.get("plotly_chart")) >= charts
+    shown = app.get("plotly_chart")
+    assert len(shown) == charts  # only the workbook's own charts
+    assert all(chart.key.startswith("excel_") for chart in shown)
     assert not any("UNAVAILABLE · No validated workbook snapshot" in w.value for w in app.warning)
 
 
@@ -262,9 +264,9 @@ def test_failure_candidates_rules_and_exposure(database):
     app = run("Failure Candidates")
     assert not any("Saved flags differ" in w.value for w in app.warning)
     labels = {m.label: m.value for m in app.metric}
-    # Technology is overweight in both portfolios; Financials only in OPP.
-    assert labels["OPP: sectors at 'Risk'"].endswith("of 2")
-    assert labels["Patient: sectors at 'Risk'"].endswith("of 1")
+    # Counted out of all 11 GICS sectors, as the sponsor reads it.
+    assert labels["OPP: sectors at 'Risk'"].endswith("of 11")
+    assert labels["Patient: sectors at 'Risk'"].endswith("of 11")
 
 
 def test_sp_relative_reversion_levels(database):
@@ -317,7 +319,7 @@ def test_rejected_tab_explains_itself_while_other_tabs_load(database):
     assert len(app.get("plotly_chart")) == 0
     other = run("FC Data")  # imported in the same partial snapshot
     assert not other.exception
-    assert len(other.get("plotly_chart")) >= 17
+    assert len(other.get("plotly_chart")) == 14
 
 
 def test_retained_tab_is_marked_out_of_date(database):
@@ -332,4 +334,4 @@ def test_retained_tab_is_marked_out_of_date(database):
     app = run("Failure Candidates")
     assert not app.exception
     assert any("OUT OF DATE" in w.value and "2026-10-01 12:00" in w.value for w in app.warning)
-    assert len(app.get("plotly_chart")) >= 2  # the kept data is still shown
+    assert any("Failure model" in f.columns for f in frames(app))  # kept data still shown

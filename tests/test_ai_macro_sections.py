@@ -194,18 +194,16 @@ def run(title):
     )
 
 
-@pytest.mark.parametrize(
-    "title,charts",
-    [("Recession", 9), ("VIX & Options", 4), ("Demand", 6), ("Financing", 4), ("Supply", 3)],
-)
-def test_page_with_observations(title, charts, database):
+@pytest.mark.parametrize("title", ["Recession", "VIX & Options", "Demand", "Financing", "Supply"])
+def test_page_with_observations(title, database):
     module = PAGES[title]
     seed_observations(database, module.IDS)
     app = run(title)
     assert not app.exception
     assert app.title[0].value == title
     assert len(app.tabs) == (5 if title == "Supply" else 4)
-    assert len(app.get("plotly_chart")) >= charts
+    # Sponsor: no charts beyond the workbook's own. Public data stays as tiles and tables.
+    assert len(app.get("plotly_chart")) == 0
     labels = {m.label: m.value for m in app.metric}
     assert any(label.startswith("Red ") for label in labels)
     assert all(labels[k.label] != "—" for k in module.KPIS)

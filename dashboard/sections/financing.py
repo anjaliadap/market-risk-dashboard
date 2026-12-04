@@ -6,13 +6,9 @@ import streamlit as st
 
 from dashboard.sections.common import (
     Kpi,
-    chart_or_note,
-    clip,
     derived_metric,
     kpi_row,
-    line_figure,
     load,
-    lookback_start,
     page_tabs,
     refresh_controls,
     render_workbook,
@@ -20,14 +16,12 @@ from dashboard.sections.common import (
     sources_table,
     workbook_section,
     workbook_series,
-    yoy,
 )
-from dashboard.sections.extras import add_reference, checklist
+from dashboard.sections.extras import checklist
 from src.analytics.signals import (
     capex_coverage_check,
     funding_gap,
     liquidity_check,
-    ratio,
     relative_strength_check,
     spread_vs_average_check,
 )
@@ -108,9 +102,6 @@ def render(ctx, render_section):
         refresh_controls(ctx, IDS)
         _tracker(ctx, data)
         kpi_row(data, KPIS)
-        start = lookback_start("financing", "5Y")
-        _credit(ctx, data, start)
-        _conditions(ctx, data, start)
     with indicators_tab:
         snapshot_table(ctx, data, TABLE, "financing_indicators.csv")
     with method_tab:
@@ -178,85 +169,3 @@ def _workbook_analytics(ctx):
         "${:,.0f}",
         "sum of last four reported quarters",
     )
-    if len(gap):
-        fig = line_figure(
-            "DERIVED · Combined hyperscaler funding gap (capex − CFOps)",
-            {"Quarterly gap": gap},
-            left_title="Saved workbook USD",
-            zero=True,
-            bars=("Quarterly gap",),
-        )
-        ctx.chart(fig, key="financing_gap")
-        st.caption("Above zero: quarterly capex exceeded operating cash flow.")
-
-
-def _credit(ctx, data, start):
-    st.subheader("Credit spreads")
-    empty = pd.Series(dtype=float)
-    left, right = st.columns(2)
-    with left:
-        series = {
-            "IG": clip(data.get("BAMLC0A0CM", empty), start),
-            "BBB": clip(data.get("BAMLC0A4CBBB", empty), start),
-            "HY": clip(data.get("BAMLH0A0HYM2", empty), start),
-        }
-        ccc = {"CCC & lower": clip(data.get("BAMLH0A3HYC", empty), start)}
-        fig = line_figure(
-            "ICE BofA option-adjusted spreads (%)", series, ccc, "IG / BBB / HY, %", "CCC, %"
-        )
-        chart_or_note(
-            ctx, fig, [series, ccc], "financing_oas", "OAS series not ingested.", data, start
-        )
-    with right:
-        diff = _hy_ig(data)
-        series = {"HY − IG": clip(diff * 100, start)}
-        fig = line_figure(
-            "DERIVED · HY minus IG spread (bp) — broad-market analogue of PCM - Monthly Market & Risk Monitor's HY Tech − IG",
-            series,
-            left_title="Basis points",
-        )
-        if len(diff):
-            add_reference(fig, float(diff.mean() * 100), "average of retained history", dash="dot")
-        chart_or_note(
-            ctx, fig, [series], "financing_hy_ig", "OAS series not ingested.", data, start
-        )
-
-
-def _conditions(ctx, data, start):
-    st.subheader("Financial conditions & corporate leverage")
-    empty = pd.Series(dtype=float)
-    left, right = st.columns(2)
-    with left:
-        nfci = {"NFCI": clip(data.get("NFCI", empty), start)}
-        standards = {"Net % banks tightening C&I": clip(data.get("DRTSCILM", empty), start)}
-        fig = line_figure(
-            "Financial conditions vs bank lending standards",
-            nfci,
-            standards,
-            "NFCI (positive = tighter)",
-            "Net percent",
-            zero=True,
-        )
-        chart_or_note(
-            ctx, fig, [nfci, standards], "financing_nfci", "NFCI/SLOOS not ingested.", data, start
-        )
-    with right:
-        leverage = ratio(data.get("BCNSDODNS", empty), data.get("GDP", empty), 45, 100 / 1000)
-        series = {"Debt / GDP": clip(leverage, start)}
-        growth = {"Debt growth Y/Y": clip(yoy(data, "BCNSDODNS"), start)}
-        fig = line_figure(
-            "DERIVED · Nonfinancial corporate debt (% of GDP)",
-            series,
-            growth,
-            "Percent of GDP",
-            "Percent Y/Y",
-        )
-        chart_or_note(
-            ctx,
-            fig,
-            [series, growth],
-            "financing_leverage",
-            "Z.1 debt/GDP not ingested.",
-            data,
-            start,
-        )

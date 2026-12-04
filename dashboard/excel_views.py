@@ -216,11 +216,18 @@ def table_frame(table):
     if not columns:
         return pd.DataFrame([[format_cell(c) for c in row] for row in table["rows"]])
     values, styles = [], []
+    spacer = False
     for row in table["rows"]:
         cells = {"".join(filter(str.isalpha, c["cell"])): c for c in row}
         visible = [cells.get(col, {"value": None, "format": "General"}) for col, _ in columns]
         if not any(c["value"] is not None for c in visible):
+            # The workbook separates each item (asset, metric) with a blank row: keep one.
+            spacer = bool(values)
             continue
+        if spacer:
+            values.append([""] * len(columns))
+            styles.append([f"background-color: {BACKGROUND}"] * len(columns))
+            spacer = False
         signal = cells.get(table.get("signal_column"), {}).get("value") == 1
         output, row_styles = [], []
         label = str(visible[0]["value"] or "").lower()
@@ -256,7 +263,7 @@ def table_frame(table):
             style = f"color: {color}; background-color: {background}; text-align: center"
             if heatmap:
                 style += "; " + signed_style(cell["value"])
-            if benchmark:
+            if benchmark or cell.get("bold"):  # Excel's bold labels mark each item and header.
                 style += "; font-weight: 700"
             if signal and col == current_column:
                 text += " · Signal present"

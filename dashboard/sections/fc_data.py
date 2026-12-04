@@ -6,17 +6,11 @@ charts; analytics add cross-sector comparison, a heatmap and recomputed statisti
 checked against the sponsor's saved Failure Candidates summary.
 """
 
-import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard.sections.common import (
-    clip,
-    line_figure,
-    lookback_start,
     render_workbook,
-    shade_recessions,
     workbook_series,
 )
 from dashboard.sections.extras import (
@@ -76,9 +70,6 @@ def render(ctx, render_section):
         render_workbook(ctx.title, render_section)
     with analytics:
         if not workbook_unavailable(ctx.title) and available:
-            recession = workbook_series(ctx.title, RECESSION)
-            _compare(ctx, available, recession)
-            _heatmap(ctx, available)
             _statistics(ctx, available)
     with data_tab:
         if available:
@@ -95,45 +86,6 @@ def render(ctx, render_section):
             st.info("UNAVAILABLE · No saved failure-candidate history.")
     with method:
         workbook_sources(ctx, ctx.title, NOTES)
-
-
-def _compare(ctx, series, recession):
-    st.subheader("Compare sectors and styles")
-    options = list(series)
-    default = [g for g in ("Technology", "Big Growers", "Expensive") if g in series]
-    picked = st.multiselect("Groups", options, default=default or options[:1], key="fc_groups")
-    start = lookback_start("fc_data", "20Y")
-    lines = {label: clip(series[label] * 100, start) for label in picked}
-    fig = line_figure(
-        "Share in worst decile of the failure model (%)", lines, left_title="Percent of group"
-    )
-    shade_recessions(fig, {"USREC": recession}, start)
-    if lines:
-        ctx.chart(fig, key="fc_compare")
-    else:
-        st.info("Select at least one group.")
-
-
-def _heatmap(ctx, series):
-    st.subheader("Recent history across groups")
-    months = st.segmented_control(
-        "Months shown", [24, 36, 60], default=36, key="fc_heat_months", format_func=str
-    )
-    frame = pd.DataFrame(series).sort_index().tail(months or 36) * 100
-    fig = go.Figure(
-        go.Heatmap(
-            z=frame.T.values,
-            x=frame.index,
-            y=frame.columns,
-            colorscale=[[0, "#F0F8F2"], [0.5, "#FFF4DB"], [1, "#B91C1C"]],
-            colorbar={"title": "%"},
-            hovertemplate="%{y}<br>%{x|%b %Y}: %{z:.1f}%<extra></extra>",
-        )
-    )
-    fig.update_layout(
-        title="Share in worst decile (%)", height=520, yaxis={"autorange": "reversed"}
-    )
-    ctx.chart(fig, key="fc_heatmap")
 
 
 def _statistics(ctx, series):
@@ -172,22 +124,6 @@ def _statistics(ctx, series):
             }
         )
     frame = pd.DataFrame(rows)
-    above = frame["Std. dev. from mean"] > 0
-    bar = go.Figure(
-        go.Bar(
-            x=frame["Std. dev. from mean"],
-            y=frame["Group"],
-            orientation="h",
-            marker_color=np.where(above, "#B91C1C", "#15803D"),
-            hovertemplate="%{y}: %{x:+.2f} std. dev.<extra></extra>",
-        )
-    )
-    bar.update_layout(
-        title="Std. dev. from historical mean (red = more failure candidates than usual)",
-        height=460,
-        yaxis={"autorange": "reversed"},
-    )
-    ctx.chart(bar, key="fc_zscores")
     numeric = [c for c in frame.columns if frame[c].dtype.kind == "f"]
     styled = (
         base_table_style(frame)

@@ -1,6 +1,7 @@
 """Recession: independent 17-item checklist, Sahm rule, curve, probabilities and cyclicals."""
 
 import json
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -10,31 +11,23 @@ from sqlalchemy.orm import Session
 
 from dashboard.sections.common import (
     Kpi,
-    chart_or_note,
-    clip,
     cross_check,
     kpi_row,
-    line_figure,
     load,
-    lookback_start,
     page_tabs,
     refresh_controls,
     render_workbook,
     snapshot_table,
     sources_table,
-    yoy,
 )
-from dashboard.sections.extras import add_reference, checklist, signal_style, workbook_cells
+from dashboard.sections.extras import checklist, signal_style, workbook_cells
 from dashboard.styles.theme import base_table_style
 from src.analytics.sectors import recession_spans
 from src.analytics.signals import (
     RECESSION_ROWS,
     apply_workbook_fallback,
     checklist_as_of,
-    long_run_mean,
-    output_gap,
     recession_checklist,
-    sahm_rule,
     score,
 )
 from src.database import store
@@ -132,15 +125,13 @@ def render(ctx, render_section):
         refresh_controls(ctx, IDS)
         _checklist(ctx, data)
         kpi_row(data, KPIS)
-        start = lookback_start("recession")
-        _labor(ctx, data, start)
-        _curve_and_credit(ctx, data, start)
-        _cyclicals(ctx, data, start)
         _reference_dates(ctx, data)
     with indicators_tab:
         snapshot_table(ctx, data, TABLE, "recession_indicators.csv")
         with st.expander("Workbook vs independent source cross-check"):
-            cross_check(ctx, data, ctx.title, CROSS_CHECKS, "recession_xc")
+            # Table only: the overlay chart is not one of the workbook's charts.
+            tables_only = replace(ctx, chart=lambda *args, **kwargs: None)
+            cross_check(tables_only, data, ctx.title, CROSS_CHECKS, "recession_xc")
     with method_tab:
         sources_table(ctx, IDS, NOTES)
 
@@ -227,121 +218,3 @@ def _checklist(ctx, data):
             f"PCM - Monthly Market & Risk Monitor saved score: {sponsor_red} of {len(RECESSION_ROWS)} flagged "
             f"({sponsor_red / len(RECESSION_ROWS):.0%}). Saved manual flags may lag current data."
         )
-
-
-def _labor(ctx, data, start):
-    st.subheader("Labor market & recession probabilities")
-    empty = pd.Series(dtype=float)
-    left, right = st.columns(2)
-    with left:
-        official = clip(data.get("SAHMREALTIME", empty), start)
-        derived = clip(sahm_rule(data.get("UNRATE", empty)), start)
-        series = {"Real-time Sahm (FRED)": official, "DERIVED · current-vintage Sahm": derived}
-        fig = line_figure("Sahm rule recession indicator (pp)", series, left_title="pp")
-        add_reference(fig, 0.5, "0.50 trigger")
-        chart_or_note(
-            ctx, fig, [series], "recession_sahm", "Sahm inputs not ingested.", data, start
-        )
-    with right:
-        probability = {"Smoothed probability": clip(data.get("RECPROUSM156N", empty), start)}
-        claims = {"Initial claims (4-wk avg, k)": clip(data.get("IC4WSA", empty) / 1000, start)}
-        fig = line_figure(
-            "Recession probability vs initial claims",
-            probability,
-            claims,
-            "Percent",
-            "Thousands",
-        )
-        chart_or_note(
-            ctx,
-            fig,
-            [probability, claims],
-            "recession_probability",
-            "Probability/claims not ingested.",
-            data,
-            start,
-        )
-
-
-def _curve_and_credit(ctx, data, start):
-    st.subheader("Yield curve, inflation & credit")
-    empty = pd.Series(dtype=float)
-    pair = pd.concat(
-        [data.get("DGS10", empty), data.get("DGS2", empty)], axis=1, keys=["a", "b"]
-    ).dropna()
-    left, right = st.columns(2)
-    with left:
-        curves = {
-            "10Y − 2Y": clip(pair["a"] - pair["b"], start),
-            "10Y − 3M": clip(data.get("T10Y3M", empty), start),
-        }
-        fig = line_figure("Treasury curve spreads (pp)", curves, left_title="pp", zero=True)
-        chart_or_note(
-            ctx, fig, [curves], "recession_curve", "Treasury data not ingested.", data, start
-        )
-    with right:
-        inflation = {
-            "CPI-U Y/Y": clip(yoy(data, "CPIAUCSL"), start),
-            "Avg hourly earnings Y/Y": clip(yoy(data, "CES0500000003"), start),
-        }
-        credit = {"HY OAS": clip(data.get("BAMLH0A0HYM2", empty), start)}
-        fig = line_figure(
-            "Inflation & wages (% Y/Y) vs HY credit spread",
-            inflation,
-            credit,
-            "Percent Y/Y",
-            "OAS, percent",
-        )
-        add_reference(fig, 3.5, "3.5% wage threshold", dash="dot")
-        chart_or_note(
-            ctx,
-            fig,
-            [inflation, credit],
-            "recession_inflation",
-            "Inputs not ingested.",
-            data,
-            start,
-        )
-
-
-def _cyclicals(ctx, data, start):
-    st.subheader("Cyclical components, output gap & money")
-    st.caption(
-        "Mirrors the PCM - Monthly Market & Risk Monitor's durable goods / fixed investment / residential investment panels; "
-        "dashed lines are averages since 2000."
-    )
-    empty = pd.Series(dtype=float)
-    panels = [
-        ("Durable goods orders (% Y/Y)", yoy(data, "DGORDER"), "recession_durables"),
-        ("Real fixed investment (% SAAR)", data.get("A007RL1Q225SBEA", empty), "recession_fixed"),
-        (
-            "Real residential investment (% SAAR)",
-            data.get("A011RL1Q225SBEA", empty),
-            "recession_residential",
-        ),
-    ]
-    for column, (title, series, key) in zip(st.columns(3), panels, strict=True):
-        with column:
-            group = {title.split(" (")[0]: clip(series, start)}
-            fig = line_figure(title, group, left_title="Percent", zero=True, bars=tuple(group))
-            average = long_run_mean(series)
-            if pd.notna(average):
-                add_reference(fig, average, f"avg {average:+.1f}%")
-            chart_or_note(ctx, fig, [group], key, "Component not ingested.", data, start)
-    left, right = st.columns(2)
-    with left:
-        gap = {"Output gap": clip(output_gap(data.get("GDPC1"), data.get("GDPPOT")), start)}
-        fig = line_figure(
-            "DERIVED · Output gap (% of CBO potential)", gap, left_title="Percent", zero=True
-        )
-        chart_or_note(ctx, fig, [gap], "recession_gap", "GDPC1/GDPPOT not ingested.", data, start)
-    with right:
-        growth = {
-            "Real M2": clip(yoy(data, "M2REAL"), start),
-            "Industrial production": clip(yoy(data, "INDPRO"), start),
-            "Real income ex-transfers": clip(yoy(data, "W875RX1"), start),
-        }
-        fig = line_figure(
-            "DERIVED · Money, output & income (% Y/Y)", growth, left_title="Percent", zero=True
-        )
-        chart_or_note(ctx, fig, [growth], "recession_growth", "Inputs not ingested.", data, start)

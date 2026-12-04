@@ -63,4 +63,7 @@ with patch.dict(namespace, enqueue=lambda ids: None):
 """
     app = AppTest.from_string(script).run(timeout=30)
     assert not app.exception
-    assert len(app.get("plotly_chart")) >= 1
+    if title in {"S&P Relative", "Recession"}:  # workbook charts only; FRED stays in tables
+        assert len(app.get("plotly_chart")) == 0
+    else:
+        assert len(app.get("plotly_chart")) >= 1

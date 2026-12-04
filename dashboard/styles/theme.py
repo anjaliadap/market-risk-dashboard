@@ -129,10 +129,15 @@ def base_table_style(frame):
 def financial_table(frame, theme=None, **kwargs):
     """Native grid header colors come from config; signed styles retain numeric signs."""
     if isinstance(frame, Styler):
-        styled = frame
         data = frame.data
+        # The grid prints missing text as 'None'; a cell with no value stays blank instead.
+        text = [c for c in data.columns if data[c].dtype == object]
+        styled = frame.format(na_rep="", subset=text) if text else frame
     else:
-        data = frame
+        data = frame.copy()
+        for column in data.columns:
+            if data[column].dtype == object:
+                data[column] = data[column].where(data[column].notna(), "")
         numeric = list(data.select_dtypes(include="number").columns)
         signed = [
             c

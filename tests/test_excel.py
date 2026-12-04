@@ -457,3 +457,55 @@ def test_snapshot_schema_change_reimports_unchanged_workbook(tmp_path, mapping):
         )
     excel_sync._decode_snapshot.cache_clear()
     assert excel_sync.import_workbook(path, mapping) == "success"
+
+
+def _series_section(points, table_cells=()):
+    return {
+        "charts": [
+            {"series": [{"id": "s", "points": [{"date": d, "value": v} for d, v in points]}]}
+        ],
+        "tables": [{"id": "t", "rows": [[{"cell": c, "value": v} for c, v in table_cells]]}],
+    }
+
+
+def test_continuity_allows_rolled_windows_and_warm_up_but_not_lost_values():
+    check = excel_sync.section_continuity_error
+    old = _series_section([("2019-09-30", 1.0), ("2019-12-31", 2.0), ("2020-03-31", 3.0)])
+    # Window rolled forward a quarter: the oldest date is gone and a new one appears.
+    rolled = _series_section([("2019-12-31", 2.0), ("2020-03-31", 3.0), ("2020-06-30", 4.0)])
+    assert check("X", old, rolled) is None
+    # Re-dated 'current' row: 2020-03-31 became 2020-04-15.
+    redated = _series_section([("2019-09-30", 1.0), ("2019-12-31", 2.0), ("2020-04-15", 3.1)])
+    assert check("X", old, redated) is None
+    # TTM warm-up after the window moved: leading blanks before the first new value.
+    warm = _series_section([("2019-12-31", None), ("2020-03-31", 3.0), ("2020-06-30", 4.0)])
+    assert check("X", old, warm) is None
+    # The same leading blank without a move is an error in the oldest cell, a loss.
+    first = _series_section([("2019-09-30", None), ("2019-12-31", 2.0), ("2020-03-31", 3.0)])
+    assert "Lost valid saved value" in check("X", old, first)
+    # A Bloomberg error inside the history is a loss, and so is a fully wiped series.
+    hole = _series_section([("2019-09-30", 1.0), ("2019-12-31", None), ("2020-03-31", 3.0)])
+    assert "Lost valid saved value" in check("X", old, hole)
+    wiped = _series_section([("2019-09-30", None), ("2019-12-31", None), ("2020-03-31", None)])
+    assert "Lost valid saved value" in check("X", old, wiped)
+
+
+def test_continuity_allows_dropping_only_charts_that_held_no_data():
+    check = excel_sync.section_continuity_error
+    gone = {"charts": [], "tables": []}
+    # The sponsor deleted a chart whose cells were already blank: nothing lost.
+    assert check("X", _series_section([("2020-03-31", None)]), gone) is None
+    assert check("X", _series_section([]), gone) is None
+    # Dropping a chart that had data is still a loss.
+    assert check("X", _series_section([("2020-03-31", 1.0)]), gone) == (
+        "Missing previously imported metric: s"
+    )
+
+
+def test_continuity_tables_compare_only_cells_still_mapped():
+    check = excel_sync.section_continuity_error
+    old = _series_section([], [("F42", -0.01), ("AC4", "Sector")])
+    remapped = _series_section([], [("F42", -0.02)])  # AC4 header no longer in the range
+    assert check("X", old, remapped) is None
+    error = _series_section([], [("F42", None), ("AC4", "Sector")])
+    assert check("X", old, error) == "Lost valid table value: X F42"

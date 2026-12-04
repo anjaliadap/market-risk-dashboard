@@ -7,13 +7,9 @@ import streamlit as st
 
 from dashboard.sections.common import (
     Kpi,
-    chart_or_note,
-    clip,
     derived_metric,
     kpi_row,
-    line_figure,
     load,
-    lookback_start,
     page_tabs,
     refresh_controls,
     render_workbook,
@@ -22,7 +18,7 @@ from dashboard.sections.common import (
     workbook_section,
     workbook_series,
 )
-from dashboard.sections.extras import add_reference, checklist
+from dashboard.sections.extras import checklist
 from src.analytics.sectors import zscore
 from src.analytics.signals import (
     Check,
@@ -90,9 +86,7 @@ def render(ctx, render_section):
         refresh_controls(ctx, IDS)
         _signal_board(ctx, data)
         kpi_row(data, KPIS)
-        start = lookback_start("vix", "5Y")
-        _regime(ctx, data, start)
-        _structure(ctx, data, start)
+        _regime(data)
     with indicators_tab:
         snapshot_table(ctx, data, TABLE, "vix_indicators.csv")
     with method_tab:
@@ -172,7 +166,7 @@ def _signal_board(ctx, data):
     checklist(ctx, checks, "vix_signal_board", "stress signals")
 
 
-def _regime(ctx, data, start):
+def _regime(data):
     st.subheader("Volatility regime")
     empty = pd.Series(dtype=float)
     vix = data.get("VIXCLS", empty)
@@ -185,46 +179,6 @@ def _regime(ctx, data, start):
     score = zscore(vix)
     c.metric("VIX z-score (retained history)", "—" if np.isnan(score) else f"{score:+.2f}")
     c.caption("DERIVED · standard deviations from the mean since 2000")
-    left, right = st.columns(2)
-    with left:
-        series = {"VIX": clip(vix, start), "S&P 500 realized vol (21d)": clip(realized, start)}
-        fig = line_figure("Implied vs realized volatility", series, left_title="Annualized %")
-        for y, label in ((15, "15"), (20, "20"), (30, "30 stress")):
-            add_reference(fig, y, label, dash="dot")
-        chart_or_note(ctx, fig, [series], "vix_regime", "VIX/S&P 500 not ingested.", data, start)
-    with right:
-        spread = {
-            "VIX − realized": clip(implied_minus_realized(vix, data.get("SP500", empty)), start)
-        }
-        fig = line_figure(
-            "DERIVED · Implied minus realized volatility",
-            spread,
-            left_title="Vol points",
-            zero=True,
-        )
-        chart_or_note(ctx, fig, [spread], "vix_premium", "Inputs not ingested.", data, start)
-
-
-def _structure(ctx, data, start):
-    st.subheader("Term structure & cross-asset volatility")
-    empty = pd.Series(dtype=float)
-    left, right = st.columns(2)
-    with left:
-        ratio = {"VIX ÷ VIX3M": clip(term_structure(data.get("VIXCLS"), data.get("VXVCLS")), start)}
-        fig = line_figure("DERIVED · VIX term structure", ratio, left_title="Ratio")
-        add_reference(fig, 1.0, "1.0 = flat; above = backwardation")
-        chart_or_note(ctx, fig, [ratio], "vix_term", "VIX/VIX3M not ingested.", data, start)
-    with right:
-        series = {
-            "VIX (S&P 500)": clip(data.get("VIXCLS", empty), start),
-            "VXN (Nasdaq-100)": clip(data.get("VXNCLS", empty), start),
-            "OVX (crude oil)": clip(data.get("OVXCLS", empty), start),
-            "GVZ (gold)": clip(data.get("GVZCLS", empty), start),
-        }
-        fig = line_figure("Cross-asset implied volatility", series, left_title="Index")
-        chart_or_note(
-            ctx, fig, [series], "vix_cross", "Volatility indices not ingested.", data, start
-        )
 
 
 def _workbook_analytics(ctx):
@@ -255,10 +209,3 @@ def _workbook_analytics(ctx):
             }
         )
     ctx.table_view(pd.DataFrame(rows), hide_index=True)
-    pc = workbook_series(ctx.title, "vix_and_options_2_0")
-    if len(pc) >= 8:
-        smooth = {"Put/call (4-wk avg)": pc.rolling(4).mean(), "Put/call (weekly)": pc}
-        fig = line_figure("DERIVED · CBOE put/call ratio, smoothed", smooth, left_title="Ratio")
-        for q, label in ((0.1, "10th pct"), (0.9, "90th pct")):
-            add_reference(fig, float(pc.quantile(q)), label, dash="dot")
-        ctx.chart(fig, key="vix_workbook_pc")

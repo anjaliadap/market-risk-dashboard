@@ -4,19 +4,14 @@ Public bottleneck proxies (order backlogs, equipment prices, utilization) and ap
 logs remain as independent cross-checks."""
 
 import numpy as np
-import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
 from dashboard.sections.common import (
     Kpi,
-    chart_or_note,
-    clip,
     kpi_row,
-    line_figure,
     load,
-    lookback_start,
     refresh_controls,
     render_workbook,
     snapshot_table,
@@ -25,7 +20,7 @@ from dashboard.sections.common import (
     workbook_series,
     yoy,
 )
-from dashboard.sections.extras import add_reference, analyst_log, checklist, workbook_table
+from dashboard.sections.extras import analyst_log, checklist, workbook_table
 from src.analytics.signals import Check, last, ratio
 
 IDS = [
@@ -142,9 +137,6 @@ def render(ctx, render_section):
         refresh_controls(ctx, IDS)
         _signal_board(ctx, data)
         kpi_row(data, KPIS)
-        start = lookback_start("supply", "10Y")
-        _backlogs(ctx, data, start)
-        _equipment(ctx, data, start)
     with analyst:
         for dataset, guidance in SOURCES.items():
             with st.container(border=True):
@@ -214,65 +206,6 @@ def _signal_board(ctx, data):
         c.reading = f"{now:.1f}%"
     checks.append(c)
     checklist(ctx, checks, "supply_signal_board", "bottleneck signals")
-
-
-def _backlogs(ctx, data, start):
-    st.subheader("Order backlogs (lead-time proxy)")
-    series = {
-        "Electrical equipment": clip(backlog(data, "A35SUO", "A35SVS"), start),
-        "Computers & electronics": clip(backlog(data, "A34SUO", "A34SVS"), start),
-    }
-    fig = line_figure(
-        "DERIVED · Months of backlog (unfilled orders ÷ monthly shipments)",
-        series,
-        left_title="Months",
-    )
-    mean, _ = _baseline(backlog(data, "A35SUO", "A35SVS"))
-    if not np.isnan(mean):
-        add_reference(fig, mean, "electrical 2015–19 avg", dash="dot")
-    chart_or_note(
-        ctx, fig, [series], "supply_backlog", "Census M3 series not ingested.", data, start
-    )
-
-
-def _equipment(ctx, data, start):
-    st.subheader("Power equipment prices & grid output")
-    empty = pd.Series(dtype=float)
-    left, right = st.columns(2)
-    with left:
-        series = {
-            "Transformers": clip(_rebased(data.get("PCU335311335311", empty)), start),
-            "Turbines & generator sets": clip(_rebased(data.get("PCU333611333611", empty)), start),
-        }
-        fig = line_figure(
-            "DERIVED · Grid equipment producer prices (Dec 2019 = 100)",
-            series,
-            left_title="Index",
-        )
-        add_reference(fig, 100, "Dec 2019", dash="dot")
-        chart_or_note(ctx, fig, [series], "supply_ppi", "PPI series not ingested.", data, start)
-    with right:
-        output = {"Electric power output Y/Y": clip(yoy(data, "IPG2211S"), start)}
-        utilization = {"Semis capacity utilization": clip(data.get("CAPUTLG3344S", empty), start)}
-        fig = line_figure(
-            "Electric power output vs semiconductor utilization",
-            output,
-            utilization,
-            "Percent Y/Y",
-            "Percent of capacity",
-            zero=True,
-        )
-        chart_or_note(
-            ctx, fig, [output, utilization], "supply_power", "Inputs not ingested.", data, start
-        )
-
-
-def _rebased(series):
-    s = series.dropna()
-    base = s.loc[:"2019-12-31"]
-    if s.empty or base.empty or base.iloc[-1] <= 0:
-        return pd.Series(dtype=float)
-    return s / base.iloc[-1] * 100
 
 
 # --- PCM workbook Supply tab ---------------------------------------------------------------------

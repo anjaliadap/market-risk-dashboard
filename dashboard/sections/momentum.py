@@ -8,12 +8,10 @@ S&P 500 did after past threshold crossings.
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
-from dashboard.sections.common import clip, lookback_start, render_workbook, workbook_series
+from dashboard.sections.common import render_workbook, workbook_series
 from dashboard.sections.extras import (
-    add_reference,
     checklist,
     workbook_sources,
     workbook_tabs,
@@ -52,7 +50,6 @@ def render(ctx, render_section):
         if not workbook_unavailable(ctx.title) and not score.empty:
             threshold = _threshold(ctx.title)
             _signal_board(ctx, score, threshold)
-            _history(ctx, score, threshold)
             _episodes_and_study(ctx, score, threshold)
     with data_tab:
         if not score.empty:
@@ -125,55 +122,6 @@ def _signal_board(ctx, score, threshold):
     change_12m = change_over(score, 12)
     cols[3].metric("12-month change", "—" if np.isnan(change_12m) else f"{change_12m:+.1f} pts")
     st.caption(f"Saved through {as_of}. Points are percentile-rank points, not percent returns.")
-
-
-def _history(ctx, score, threshold):
-    st.subheader("Score history and crowded-momentum episodes")
-    start = lookback_start("momentum", "Max")
-    shown = clip(score, start)
-    fig = go.Figure(
-        go.Scatter(
-            x=shown.index, y=shown.values, name="Momentum & Controversy Scores", mode="lines"
-        )
-    )
-    add_reference(fig, float(score.mean()), f"average {score.mean():.1f}", dash="dot")
-    add_reference(fig, threshold, f"threshold {threshold:.0f}")
-    runs = episodes(score, threshold)
-    for run in runs:
-        if start is not None and pd.Timestamp(run["end"]) < start:
-            continue
-        fig.add_vrect(
-            x0=run["start"], x1=run["end"], fillcolor="#B45309", opacity=0.12, line_width=0
-        )
-    for run in sorted(runs, key=lambda r: r["peak"], reverse=True)[:3]:
-        if start is None or pd.Timestamp(run["peak_date"]) >= start:
-            fig.add_annotation(
-                x=run["peak_date"],
-                y=run["peak"],
-                text=pd.Timestamp(run["peak_date"]).strftime("%b '%y"),
-                showarrow=True,
-                arrowhead=2,
-                ay=-30,
-            )
-    fig.add_trace(
-        go.Scatter(
-            x=[shown.index[-1]],
-            y=[shown.iloc[-1]],
-            mode="markers+text",
-            text=["Current"],
-            textposition="top center",
-            name="Current",
-            marker={"size": 9},
-        )
-    )
-    fig.update_layout(
-        title="Large-cap stocks: top quintile of 9M price trend controversy scores",
-        yaxis_title="Percentile rank (100 = highest)",
-    )
-    ctx.chart(fig, key="momentum_history")
-    st.caption(
-        "Shaded: months at or above the threshold. Labels mark the three highest episode peaks."
-    )
 
 
 def _episodes_and_study(ctx, score, threshold):

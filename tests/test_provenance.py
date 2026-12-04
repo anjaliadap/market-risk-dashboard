@@ -219,7 +219,7 @@ def test_checklist_source_text_follows_the_data(monkeypatch):
     assert extras.live_source("FRED: VIXCLS") == "FRED: VIXCLS"  # nothing loaded: rule text kept
 
 
-@pytest.mark.parametrize("title", ["Market Data", "Recession"])
+@pytest.mark.parametrize("title", ["Market Data"])
 def test_pages_caption_each_chart_with_its_source(title):
     for key in ["SP500", "DGS2", "DGS10", "UNRATE", "T10Y3M", "SAHMREALTIME", "USREC"]:
         save_observations(key, BY_ID[key]["url"])

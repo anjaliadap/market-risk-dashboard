@@ -7,13 +7,9 @@ import streamlit as st
 
 from dashboard.sections.common import (
     Kpi,
-    chart_or_note,
-    clip,
     derived_metric,
     kpi_row,
-    line_figure,
     load,
-    lookback_start,
     page_tabs,
     refresh_controls,
     render_workbook,
@@ -23,7 +19,7 @@ from dashboard.sections.common import (
     workbook_series,
     yoy,
 )
-from dashboard.sections.extras import add_reference, analyst_log, checklist
+from dashboard.sections.extras import analyst_log, checklist
 from src.analytics.signals import (
     MAJOR_CYCLE_MM,
     MAJOR_CYCLE_YY,
@@ -153,10 +149,8 @@ def render(ctx, render_section):
             "warnings",
         )
         kpi_row(data, KPIS)
-        start = lookback_start("demand", "20Y")
-        _productivity(ctx, data, start)
-        _semiconductors(ctx, data, start)
-        _investment(ctx, data, start)
+        _productivity(ctx, data)
+        _semiconductors(ctx, data)
     with indicators_tab:
         snapshot_table(ctx, data, TABLE, "demand_indicators.csv")
     with method_tab:
@@ -185,7 +179,6 @@ def _workbook_analytics(ctx, companies):
         "Latest reported quarter from saved PCM - Monthly Market & Risk Monitor data; forward estimates are excluded."
     )
     rows = []
-    gaps = {}
     for company, item in companies.items():
         signal = item["signal"]
         if signal is None:
@@ -205,21 +198,10 @@ def _workbook_analytics(ctx, companies):
                 "Status": "RED" if signal["red"] else "AVAILABLE",
             }
         )
-        pair = pd.concat([item["capex"], item["sales"]], axis=1, keys=["c", "s"]).dropna()
-        gaps[company] = (pair["c"] - pair["s"]) * 100
     ctx.table_view(pd.DataFrame(rows), hide_index=True)
-    if any(len(g) for g in gaps.values()):
-        fig = line_figure(
-            "DERIVED · Capex+R&D growth minus sales growth (pp, reported quarters)",
-            gaps,
-            left_title="Percentage points",
-            zero=True,
-        )
-        ctx.chart(fig, key="demand_gap")
-        st.caption("Above zero: investment growing faster than the sales it is meant to support.")
 
 
-def _productivity(ctx, data, start):
+def _productivity(ctx, data):
     st.subheader("US productivity: accelerating or slowing?")
     empty = pd.Series(dtype=float)
     productivity = data.get("OPHNFB", empty)
@@ -235,38 +217,6 @@ def _productivity(ctx, data, start):
         help="Compound annual productivity growth since 2022-Q4 minus the 2007-Q4 → 2019-Q4 rate.",
     )
     d.caption("DERIVED · descriptive, not causal")
-    left, right = st.columns(2)
-    with left:
-        bars = {"Q/Q annualized": clip(data.get("PRS85006092", empty), start)}
-        lines = {
-            "Y/Y": clip(yoy(data, "OPHNFB"), start),
-            "2-year annualized": clip(annualized_growth(productivity, 2), start),
-        }
-        fig = line_figure(
-            "Nonfarm business productivity growth (%)",
-            {**bars, **lines},
-            left_title="Percent",
-            zero=True,
-            bars=tuple(bars),
-        )
-        chart_or_note(
-            ctx,
-            fig,
-            [bars, lines],
-            "demand_productivity",
-            "BLS productivity not ingested.",
-            data,
-            start,
-        )
-    with right:
-        series = {
-            "Productivity Y/Y": clip(yoy(data, "OPHNFB"), start),
-            "Unit labor costs Y/Y": clip(yoy(data, "ULCNFB"), start),
-        }
-        fig = line_figure(
-            "Productivity vs unit labor costs (% Y/Y)", series, left_title="Percent", zero=True
-        )
-        chart_or_note(ctx, fig, [series], "demand_ulc", "BLS series not ingested.", data, start)
     rows = (
         [
             {
@@ -282,7 +232,7 @@ def _productivity(ctx, data, start):
         ctx.table_view(pd.DataFrame(rows), hide_index=True)
 
 
-def _semiconductors(ctx, data, start):
+def _semiconductors(ctx, data):
     st.subheader("Semiconductor cycle: at or near a peak?")
     empty = pd.Series(dtype=float)
     output_momentum = momentum(data.get("IPG3344S", empty))
@@ -311,74 +261,8 @@ def _semiconductors(ctx, data, start):
         data.get("A34SNO", empty).rolling(3).mean(), data.get("A34SVS", empty).rolling(3).mean()
     )
     derived_metric(c, "Book-to-bill (computers & electronics)", book, "{:.2f}", "ratio, 3MMA")
-    left, right = st.columns(2)
-    with left:
-        series = {
-            "Semis output (IP 3344)": clip(output_momentum, start),
-            "Computer & electronic shipments": clip(momentum(data.get("A34SVS", empty)), start),
-            "Computer & electronic new orders": clip(momentum(data.get("A34SNO", empty)), start),
-        }
-        fig = line_figure(
-            "DERIVED · Semiconductor momentum (% Y/Y, 3-month average)",
-            series,
-            left_title="Percent",
-            zero=True,
-        )
-        chart_or_note(
-            ctx, fig, [series], "demand_semis", "Semiconductor proxies not ingested.", data, start
-        )
-    with right:
-        utilization = {"Capacity utilization": clip(data.get("CAPUTLG3344S", empty), start)}
-        prices = {"Semis PPI Y/Y": clip(yoy(data, "PCU33443344"), start)}
-        fig = line_figure(
-            "Semis capacity utilization vs producer prices",
-            utilization,
-            prices,
-            "Percent of capacity",
-            "PPI, % Y/Y",
-        )
-        chart_or_note(
-            ctx,
-            fig,
-            [utilization, prices],
-            "demand_semis_util",
-            "Inputs not ingested.",
-            data,
-            start,
-        )
     with st.expander("Semiconductor billings (SIA/WSTS) · analyst-sourced"):
         analyst_log(ctx, "semis_billings", "demand_sia")
-
-
-def _investment(ctx, data, start):
-    st.subheader("AI-related business investment")
-    empty = pd.Series(dtype=float)
-    share = ratio(data.get("A679RC1Q027SBEA", empty), data.get("GDP", empty), 45, 100.0)
-    left, right = st.columns(2)
-    with left:
-        growth = {"Real growth (% SAAR)": clip(data.get("A679RL1Q225SBEA", empty), start)}
-        fig = line_figure(
-            "Real information processing equipment & software investment",
-            growth,
-            left_title="Percent, SAAR",
-            zero=True,
-            bars=tuple(growth),
-        )
-        chart_or_note(
-            ctx, fig, [growth], "demand_invest", "BEA investment not ingested.", data, start
-        )
-    with right:
-        series = {"Share of GDP": clip(share, start)}
-        fig = line_figure(
-            "DERIVED · IT equipment & software investment (% of nominal GDP)",
-            series,
-            left_title="Percent of GDP",
-        )
-        if len(share.dropna()):
-            add_reference(fig, float(share.dropna().mean()), "average", dash="dot")
-        chart_or_note(
-            ctx, fig, [series], "demand_share", "Investment/GDP not ingested.", data, start
-        )
 
 
 def _billings(ctx, billings):
@@ -401,23 +285,3 @@ def _billings(ctx, billings):
             "(Demand!E13).",
         )
         d.caption(f"DERIVED · peak M/M {cycle['peak_mm']:+.1f}% in {cycle['peak_mm_date']:%b %Y}")
-    left, right = st.columns(2)
-    with left:
-        fig = line_figure(
-            "DERIVED · Billings M/M vs major-cycle threshold (%)",
-            {"M/M": month},
-            left_title="Percent",
-            zero=True,
-            bars=("M/M",),
-        )
-        add_reference(fig, MAJOR_CYCLE_MM, f"> {MAJOR_CYCLE_MM:.0f}% M/M")
-        ctx.chart(fig, key="demand_billings_mm")
-    with right:
-        fig = line_figure(
-            "DERIVED · Billings Y/Y vs major-cycle threshold (%)",
-            {"Y/Y": year},
-            left_title="Percent",
-            zero=True,
-        )
-        add_reference(fig, MAJOR_CYCLE_YY, f"> {MAJOR_CYCLE_YY:.0f}% Y/Y")
-        ctx.chart(fig, key="demand_billings_yy")

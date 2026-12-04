@@ -135,3 +135,16 @@ def test_tables_show_every_row_centered():
     config = kwargs["column_config"]
     assert {c["alignment"] for c in config.values()} == {"center"}
     assert config["Metric"]["label"] == "M"
+
+
+def test_missing_text_shows_blank_not_none():
+    from unittest.mock import patch
+
+    frame = pd.DataFrame({"Position": ["Risk", None, float("nan")], "Value": [1.0, None, 2.0]})
+    with patch.object(theme.st, "dataframe") as dataframe:
+        theme.financial_table(frame)
+        theme.financial_table(frame.style.format({"Value": "{:.1f}"}, na_rep="—"))
+    plain, styled = (call.args[0].to_html() for call in dataframe.call_args_list)
+    for html in (plain, styled):
+        assert "None" not in html and ">nan<" not in html
+    assert frame["Position"].isna().sum() == 2  # The caller's frame is left unchanged.

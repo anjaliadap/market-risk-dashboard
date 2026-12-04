@@ -80,11 +80,28 @@ def section_continuity_error(name, old_section, new_section):
             if old.get("role") == "reported_marker":
                 continue  # Presentation marker intentionally moves each reported quarter.
             if old["id"] not in series:
-                return f"Missing previously imported metric: {old['id']}"
+                # A chart the sponsor removed from the workbook loses nothing if it held no data.
+                if any(p["value"] is not None for p in old["points"]):
+                    return f"Missing previously imported metric: {old['id']}"
+                continue
             new = {p["date"]: p["value"] for p in series[old["id"]]["points"]}
+            valid = sorted(d for d, v in new.items() if v is not None)
+            moved = bool(new) and max(new) > max((p["date"] for p in old["points"]), default="")
             for point in old["points"]:
-                if point["value"] is not None and new.get(point["date"]) is None:
+                # Not losses: a date the new save no longer charts (the window rolled forward,
+                # or the sponsor re-dated the 'current' row), and blanks before the new first
+                # value (a rolling TTM window warming up after it moved). A date inside the new
+                # history that has lost its value (e.g. a Bloomberg error) is a loss.
+                if (
+                    point["value"] is not None
+                    and point["date"] in new
+                    and new[point["date"]] is None
+                    # Leading blanks are a warm-up only when the window moved; all blank = wiped.
+                    and not (moved and valid and point["date"] < valid[0])
+                ):
                     return f"Lost valid saved value: {old['id']} {point['date']}"
+    # Tables: compare the same table's cells that the new mapping still reads. A table renamed
+    # or re-ranged by a mapping change is new, not a loss.
     cells = {
         (t["id"], c["cell"]): c["value"]
         for t in new_section["tables"]
@@ -94,7 +111,8 @@ def section_continuity_error(name, old_section, new_section):
     for table in old_section["tables"]:
         for row in table["rows"]:
             for cell in row:
-                if cell["value"] is not None and cells.get((table["id"], cell["cell"])) is None:
+                key = (table["id"], cell["cell"])
+                if cell["value"] is not None and key in cells and cells[key] is None:
                     return f"Lost valid table value: {name} {cell['cell']}"
     return None
 
