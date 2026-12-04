@@ -19,6 +19,18 @@
 [data-testid="stButton"] button:disabled,
 [data-testid="stDownloadButton"] button:disabled { color: var(--research-muted); background: var(--research-surface); opacity: 1; border-style: dashed; cursor: not-allowed; }
 [data-testid="stPlotlyChart"] { background: var(--research-surface); border: 1px solid var(--research-border); border-radius: 6px; }
+[class*="st-key-workbook_table_"] [data-testid="stTable"] table {
+  width: 100%; table-layout: fixed; font-variant-numeric: tabular-nums;
+}
+[class*="st-key-workbook_table_"] [data-testid="stTable"] :is(th, td) {
+  text-align: center; vertical-align: middle; overflow-wrap: anywhere;
+}
+[class*="st-key-workbook_table_"] [data-testid="stTable"] :is(th, td) > [data-testid="stMarkdownContainer"] {
+  width: 100%; text-align: center;
+}
+[class*="st-key-workbook_table_"] [data-testid="stTable"] thead th {
+  background: #4C0038; color: #FFFFFF;
+}
 @media (max-width: 760px) {
   [data-testid="stMain"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
   [data-testid="stMain"] [data-testid="stColumn"] { flex: 1 1 100%; min-width: 0; width: 100%; }

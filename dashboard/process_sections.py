@@ -4,6 +4,7 @@ import math
 import re
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from html import escape
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -11,12 +12,27 @@ import streamlit as st
 from openpyxl.styles.numbers import is_date_format
 from plotly.subplots import make_subplots
 
-from dashboard.styles.theme import base_table_style, financial_table, research_chart, style_figure
+from dashboard.styles.theme import (
+    WORKBOOK_MINT,
+    WORKBOOK_PLUM,
+    base_table_style,
+    research_chart,
+    style_figure,
+    workbook_table,
+)
+from dashboard.workbook_upload import (
+    render_upload_controls,
+    session_prefers_upload,
+    session_snapshot,
+    session_upload_status,
+)
 from src.excel_sync import latest_import, workbook_file_status
 from src.process_sync import poll_workbook
 from src.settings import settings
 
 PAGE_TITLES = ("Gold to Oil", "NDR", "Intra-Sector Spread", "Trend Following")
+SOURCE_SLATE = "#455667"
+SOURCE_GRAY = "#BFBFBF"
 SOURCE_SHEETS = {
     "Gold to Oil": "Gold to Oil",
     "NDR": "NDR",
@@ -68,7 +84,7 @@ def _calculator_value(value, number_format):
 def _render_ndr_calculator(calculator):
     with st.expander("Record-highs calculation"):
         if calculator.get("rows"):
-            financial_table(
+            workbook_table(
                 pd.DataFrame(
                     [
                         {
@@ -100,10 +116,10 @@ def build_gold_figure(section):
     history = sorted(section.get("history", []), key=lambda row: row["date"])
     figure = make_subplots(specs=[[{"secondary_y": True}]])
     dates = [row["date"] for row in history]
-    for field, name, secondary in (
-        ("ratio", "Gold / Brent futures", False),
-        ("average", "LT average", False),
-        ("oil", "Brent futures (CO1)", True),
+    for field, name, secondary, color, width in (
+        ("ratio", "Gold / Brent futures", False, WORKBOOK_MINT, 2),
+        ("average", "LT average", False, SOURCE_SLATE, 3),
+        ("oil", "Brent futures (CO1)", True, WORKBOOK_PLUM, 2),
     ):
         figure.add_trace(
             go.Scatter(
@@ -111,6 +127,7 @@ def build_gold_figure(section):
                 y=[row.get(field) for row in history],
                 name=name,
                 mode="lines",
+                line={"color": color, "width": width, "dash": "solid"},
                 connectgaps=False,
                 hovertemplate=(
                     "%{x}<br>%{y:$,.2f}<extra>%{fullData.name}</extra>"
@@ -143,7 +160,7 @@ def _render_gold(section):
         "The date does not verify the timestamp of the Bloomberg quotes."
     )
     if section.get("history"):
-        research_chart(build_gold_figure(section), key="process_gold_history")
+        research_chart(build_gold_figure(section), key="process_gold_history", workbook_style=True)
     else:
         st.info("Gold and Brent history is unavailable in the saved workbook.")
     st.subheader("Prices implied by the long-term average")
@@ -175,7 +192,7 @@ def _render_gold(section):
                 frame.loc[index, "Value"] = (
                     "$" + format(value, ",.2f") if _number(value) else "Unavailable"
                 )
-            financial_table(frame, alt=asset + " implied price comparison")
+            workbook_table(frame, alt=asset + " implied price comparison")
     st.caption(
         "Gold is USD per troy ounce; Brent (CO1) is the front-month futures price in USD per barrel. "
         "Implied prices use the workbook's long-term average ratio; they are arithmetic comparisons."
@@ -184,30 +201,45 @@ def _render_gold(section):
 
 
 def build_spread_figure(section):
+    """Workbook gray columns and average line share the 0–100 percentile scale."""
     rows = section.get("current", [])
     figure = go.Figure()
     sectors = [row["sector"] for row in rows]
     figure.add_trace(
         go.Bar(
-            y=sectors,
-            x=[row.get("percentile") for row in rows],
+            x=sectors,
+            y=[row.get("percentile") for row in rows],
             name="Current reading",
-            orientation="h",
-            hovertemplate="%{y}<br>Percentile %{x:.0f}<extra></extra>",
+            marker={"color": SOURCE_GRAY},
+            hovertemplate="%{x}<br>Percentile %{y:.0f}<extra></extra>",
         )
     )
     figure.add_trace(
         go.Scatter(
-            y=sectors,
-            x=[row.get("average") for row in rows],
+            x=sectors,
+            y=[row.get("average") for row in rows],
             name="LT average",
             mode="lines",
-            hovertemplate="%{y}<br>Average percentile %{x:.0f}<extra></extra>",
+            line={"color": "#F4B183", "width": 3, "dash": "solid"},
+            hovertemplate="%{x}<br>Average percentile %{y:.0f}<extra></extra>",
         )
     )
     figure.update_layout(title="Intra-sector valuation spreads", hovermode="closest")
-    figure.update_xaxes(title_text="Historical percentile", range=[0, 100], dtick=20)
-    figure.update_yaxes(autorange="reversed")
+    labels = {
+        "Consumer Durables": "Consumer<br>Durables",
+        "Capital Equipment": "Capital<br>Equipment",
+        "Industrial Commodities": "Industrial<br>Commodities",
+        "Pharma & Biotech": "Pharma &<br>Biotech",
+        "Equipment & Services": "Equipment &<br>Services",
+        "Retail, Media & Consumer Services": "Retail, Media &<br>Consumer<br>Services",
+        "Consumer Staples": "Consumer<br>Staples",
+    }
+    figure.update_xaxes(
+        tickmode="array",
+        tickvals=sectors,
+        ticktext=[labels.get(sector, sector) for sector in sectors],
+    )
+    figure.update_yaxes(title_text="Historical percentile", range=[0, 100], dtick=20)
     return figure
 
 
@@ -219,11 +251,11 @@ def _render_spread(section):
     if not section.get("current"):
         st.info("Intra-sector percentile readings are unavailable in the saved workbook.")
         return
-    figure = style_figure(build_spread_figure(section))
+    figure = style_figure(build_spread_figure(section), workbook_style=True)
     figure.update_layout(
-        height=max(440, 30 * len(section["current"]) + 120),
+        height=470,
         hovermode="closest",
-        margin={"l": 230, "r": 30, "t": 70, "b": 85},
+        margin={"l": 55, "r": 30, "t": 70, "b": 110},
     )
     st.plotly_chart(
         figure,
@@ -249,11 +281,31 @@ def _render_spread(section):
         ]
     )
     changes = [name for name in frame if name.endswith("change")]
-    financial_table(
-        base_table_style(frame).format(
-            {"Percentile": "{:,.0f}", "LT average": "{:,.0f}", **{c: "{:+,.0f}" for c in changes}},
-            na_rep="Unavailable",
-        ),
+    styled = base_table_style(frame).format(
+        {"Percentile": "{:,.0f}", "LT average": "{:,.0f}", **{c: "{:+,.0f}" for c in changes}},
+        na_rep="Unavailable",
+    )
+
+    def percentile_style(value):
+        if not _number(value) or value == 50:
+            return ""
+        return (
+            "color: #9C0006; background-color: #FFC7CE"
+            if value > 50
+            else "color: #006100; background-color: #C6EFCE"
+        )
+
+    def change_style(value):
+        if not _number(value) or value == 0:
+            return ""
+        return (
+            "color: #9C0006; background-color: #FFC7CE"
+            if value > 0
+            else "color: #006100; background-color: #C6EFCE"
+        )
+
+    workbook_table(
+        styled.map(percentile_style, subset=["Percentile"]).map(change_style, subset=changes),
         alt="Intra-sector percentiles and changes in percentile points",
     )
     st.caption(
@@ -265,19 +317,18 @@ def _render_spread(section):
 def build_trend_figure(section):
     history = sorted(section.get("history", []), key=lambda row: row["date"])
     figure = go.Figure(
-        go.Scatter(
+        go.Bar(
             x=[row["date"] for row in history],
             y=[row.get("quintile") for row in history],
             name="Trend Following Indicator 2.0",
-            mode="lines",
-            line_shape="hv",
-            fill="tozeroy",
-            connectgaps=False,
+            marker={"color": "#4472C4", "line": {"color": SOURCE_GRAY, "width": 0.25}},
             hovertemplate="%{x}<br>Quintile %{y:.0f}<extra></extra>",
         )
     )
-    figure.update_layout(title="Large-cap stocks — Trend Following Indicator 2.0", showlegend=False)
-    figure.update_yaxes(title_text="Quintile", range=[0, 5.25], dtick=1)
+    figure.update_layout(
+        title="Large-cap stocks — Trend Following Indicator 2.0", showlegend=False, bargap=0
+    )
+    figure.update_yaxes(title_text="Quintile", range=[0, 5], dtick=1)
     return figure
 
 
@@ -293,7 +344,9 @@ def _render_trend(section):
         "Changes are in quintile points."
     )
     if section.get("history"):
-        research_chart(build_trend_figure(section), key="process_trend_history")
+        research_chart(
+            build_trend_figure(section), key="process_trend_history", workbook_style=True
+        )
     else:
         st.info("Trend-following history is unavailable in the saved workbook.")
     st.caption(
@@ -312,7 +365,11 @@ def _render_ndr(section):
     if not section.get("groups"):
         st.info("NDR model readings are unavailable in the saved workbook.")
     for group in section.get("groups", []):
-        st.subheader(group["name"])
+        st.html(
+            f'<h3 style="background:{WORKBOOK_MINT};color:#1E1E1E;text-align:center;'
+            f'padding:0.45rem 0.75rem;border-radius:3px;font-size:1rem">'
+            f"{escape(group['name'])}</h3>"
+        )
         rows = [
             {
                 "Model": row["model"],
@@ -328,18 +385,12 @@ def _render_ndr(section):
             for row in group.get("rows", [])
         ]
         if rows:
-            financial_table(
+            workbook_table(
                 base_table_style(pd.DataFrame(rows)).format(
-                    {"Return": "{:.2%}"}, na_rep="Unavailable"
+                    {"Return": "{:.1%}" if group["name"] == "Equities" else "{:.2%}"},
+                    na_rep="Unavailable",
                 ),
                 alt=group["name"] + " model readings and source performance measures",
-                column_config={
-                    "Model": st.column_config.TextColumn(width=330),
-                    "Reading": st.column_config.TextColumn(width=160),
-                    "Return": st.column_config.TextColumn(width=75, alignment="right"),
-                    "Return basis": st.column_config.TextColumn(width=105),
-                    "Since": st.column_config.TextColumn(width=60, alignment="right"),
-                },
             )
     if section.get("warnings"):
         st.subheader("Indicators flashing")
@@ -361,23 +412,12 @@ def _render_ndr(section):
                     "Status": status,
                 }
             )
-        financial_table(
+        workbook_table(
             base_table_style(pd.DataFrame(rows)).format(
                 {name: "{:.0%}" for name in ("Prior", "Current", "Threshold")},
                 na_rep="Unavailable",
             ),
             alt="Prior and current NDR warning percentages with strict signal thresholds",
-            column_config={
-                "Model": st.column_config.TextColumn(width=310),
-                "Prior": st.column_config.TextColumn(width=65, alignment="right"),
-                "Current": st.column_config.TextColumn(width=65, alignment="right"),
-                "Threshold": st.column_config.TextColumn(
-                    width=80,
-                    alignment="right",
-                    help="Signal only when Current is strictly greater than this value",
-                ),
-                "Status": st.column_config.TextColumn(width=150),
-            },
         )
         st.caption(
             "A warning is present only when the current percentage is strictly above its stated threshold."
@@ -423,7 +463,7 @@ def _source_checks(title, saved, section):
         )
         st.caption(
             "This page uses saved Excel values and validated workbook calculations. "
-            "Refresh Bloomberg in Excel, save the workbook, and leave its configured file accessible for reimport. "
+            "Refresh Bloomberg in Excel, save the workbook, then load it here again or let the configured file reimport. "
             "A file save does not verify Bloomberg's refresh time."
         )
         if title == "NDR":
@@ -441,7 +481,7 @@ def _source_checks(title, saved, section):
             ]
             if details:
                 st.markdown("**Model source details**")
-                financial_table(pd.DataFrame(details), alt="NDR source codes and workbook notes")
+                workbook_table(pd.DataFrame(details), alt="NDR source codes and workbook notes")
             models = [
                 {"group": group["name"], **row}
                 for group in section.get("groups", [])
@@ -463,42 +503,63 @@ def _source_checks(title, saved, section):
                     key="process_download_" + title + "_" + label,
                 )
         if issues:
-            financial_table(pd.DataFrame(issues), alt="Source worksheet validation checks")
+            workbook_table(pd.DataFrame(issues), alt="Source worksheet validation checks")
 
 
 @st.fragment(run_every="10s")
 def _render_process_fragment(title):
     configured = settings.excel_workbook_path
-    reimport = st.button(
-        "Reimport source workbook",
-        key="process_reimport" + title,
-        disabled=not bool(configured),
-    )
-    message = poll_workbook(force=reimport)
-    saved = latest_import(success_only=True, profile="process")
-    latest = latest_import(False, profile="process")
-    st.caption("Source: sponsor's saved Excel workbook · " + str(message))
-    if not configured:
-        st.warning(
-            "Workbook location is not configured. Set EXCEL_WORKBOOK_PATH "
-            "to the latest saved workbook to enable updates."
+    uploaded = session_prefers_upload()
+    if not uploaded:
+        reimport = st.button(
+            "Reimport source workbook",
+            key="process_reimport" + title,
+            disabled=not bool(configured),
         )
-    else:
-        file_status = workbook_file_status()
-        if file_status.get("error"):
+        message = poll_workbook(force=reimport)
+        saved = latest_import(success_only=True, profile="process")
+        latest = latest_import(False, profile="process")
+        st.caption("Source: sponsor's saved Excel workbook · " + str(message))
+        if not configured:
             st.warning(
-                "The source workbook is unavailable. The last validated snapshot is retained if available."
+                "Load a saved workbook below, or set EXCEL_WORKBOOK_PATH "
+                "to the latest saved workbook to enable automatic updates."
             )
-    if latest and latest.get("status") == "failed":
-        st.warning(
-            "The latest workbook import failed. The last validated snapshot is retained if available."
-        )
-        with st.expander("Latest import issue"):
-            st.write(latest.get("error") or "Import validation failed.")
+        else:
+            file_status = workbook_file_status()
+            if file_status.get("error"):
+                st.warning(
+                    "The source workbook is unavailable. The last validated snapshot is retained if available."
+                )
+        if latest and latest.get("status") == "failed":
+            st.warning(
+                "The latest workbook import failed. The last validated snapshot is retained if available."
+            )
+            with st.expander("Latest import issue"):
+                st.write(latest.get("error") or "Import validation failed.")
+    else:
+        saved = session_snapshot("process")
+        latest = session_upload_status()
+        filename = (saved or {}).get("filename") or (latest or {}).get("filename") or "workbook"
+        st.caption("Source: uploaded saved Excel workbook · " + filename + " · this session only")
+        if latest and latest.get("errors", {}).get("process"):
+            st.warning(
+                "The latest upload could not update these four pages. "
+                "Any earlier valid upload for this session is retained."
+            )
+    render_upload_controls(
+        key_prefix="process_upload_" + title,
+        expanded=not saved and not configured,
+    )
     if not saved or not saved.get("snapshot"):
         st.info(
             "No validated workbook snapshot is available for this page. "
-            "Save the updated Excel file and check the configured workbook location."
+            + (
+                "These worksheets could not be read from the selected upload. "
+                "Load an updated workbook or explicitly choose the configured workbook."
+                if uploaded
+                else "Load the updated Excel file above or check the configured workbook location."
+            )
         )
         return
     section = saved["snapshot"].get("sections", {}).get(title)

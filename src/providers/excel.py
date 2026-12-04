@@ -17,7 +17,8 @@ MAPPING_PATH = Path(__file__).resolve().parents[2] / "config/excel_mapping.json"
 # Bump when the snapshot gains fields, so an unchanged workbook is re-imported once.
 # 2: per-series and per-table data sources (src/provenance.py).
 # 3: workbook origins stored as stable keys (display names come from config/providers.json).
-SNAPSHOT_SCHEMA = 3
+# 4: explicit solid cell fills and font weight retained for workbook table presentation.
+SNAPSHOT_SCHEMA = 4
 ERROR_PREFIXES = (
     "#N/A",
     "#REF!",
@@ -329,6 +330,10 @@ class ExcelWorkbookProvider:
                             if formulas[table["sheet"]][cell.coordinate].font.color
                             and formulas[table["sheet"]][cell.coordinate].font.color.type == "rgb"
                             else None,
+                            "fill_color": str(cell.fill.fgColor.rgb)
+                            if cell.fill.patternType == "solid" and cell.fill.fgColor.type == "rgb"
+                            else None,
+                            "font_bold": bool(cell.font.bold),
                         }
                     )
                 rows.append(output)
@@ -456,6 +461,13 @@ class ExcelWorkbookProvider:
                             "formula": formula,
                         }
                     )
+                    if column := spec.get("rolling_date_column"):
+                        source_date = formulas[spec["date_sheet"]][f"{column}{dc.row}"]
+                        if (
+                            str(source_date.value).strip().upper() == "=TODAY()"
+                            and cached[spec["date_sheet"]][source_date.coordinate].value == d
+                        ):
+                            points[-1]["rolling_current"] = True
                 if is_dated:
                     points.sort(key=lambda p: p["date"])
                 chart_out["series"].append(

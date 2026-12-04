@@ -16,7 +16,12 @@ from dashboard.additional_workbook_pages import (
     render_additional_workbook_page,
     worksheet_name,
 )
-from dashboard.excel_views import render_administration, render_section, synchronization_status
+from dashboard.excel_views import (
+    render_administration,
+    render_review_market_section,
+    render_section,
+    synchronization_status,
+)
 from dashboard.process_sections import PAGE_TITLES as PROCESS_PAGE_TITLES
 from dashboard.process_sections import render_process_section
 from dashboard.sections import RENDERERS, PageContext
@@ -27,6 +32,11 @@ from dashboard.styles.theme import (
     theme_for,
 )
 from dashboard.workbook_sections import PAGE_IDS, render_workbook_section
+from dashboard.workbook_upload import (
+    render_upload_controls,
+    session_prefers_upload,
+    session_snapshot,
+)
 from dashboard.worksheet_data import render_worksheet_data
 from src import provenance
 from src.analytics.core import (
@@ -39,6 +49,7 @@ from src.analytics.core import (
     volatility,
 )
 from src.database.store import Job, ResearchRecord, engine, history, initialize
+from src.excel_sync import latest_import
 from src.refresh import enqueue
 from src.registry import BY_ID, REGISTRY
 from src.settings import settings
@@ -75,7 +86,8 @@ BLOCKERS = {
 
 
 def render(title):
-    synchronization_status(show_status=title not in PROCESS_PAGE_TITLES)
+    if not ((title in PROCESS_PAGE_TITLES or title in PAGE_IDS) and session_prefers_upload()):
+        synchronization_status(show_status=title not in PROCESS_PAGE_TITLES)
     if title == "Workbook Administration":
         render_administration()
         return
@@ -104,17 +116,20 @@ def render_page_content(title, theme):
     if title in PAGE_IDS:
         source = st.radio(
             "Data source",
-            ["Public data (automatic updates)", "Imported workbook snapshot"],
+            ["Imported workbook snapshot", "Public data (automatic updates)"],
             key="section_source_" + title,
             horizontal=True,
         )
         if source == "Public data (automatic updates)":
             render_workbook_section(title)
             return
-        if not render_section(title):
-            st.info(
-                "No imported workbook snapshot is available. Import a workbook in Workbook Administration or select public data."
-            )
+        uploaded = session_prefers_upload()
+        saved = session_snapshot("review_market") if uploaded else latest_import(success_only=True)
+        if not render_review_market_section(title, saved, uploaded=uploaded):
+            st.info("Import the latest saved workbook to view this section.")
+            render_upload_controls(key_prefix="market_" + title, expanded=True)
+        else:
+            render_upload_controls(key_prefix="market_" + title)
         return
 
     def table_view(frame, **kwargs):

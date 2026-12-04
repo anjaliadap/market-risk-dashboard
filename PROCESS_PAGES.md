@@ -1,9 +1,14 @@
-# Saved-workbook Market and Empirical pages
+# Saved workbook Market and Empirical pages
 
-Gold to Oil, NDR, Intra-Sector Spread and Trend Following use the updated sponsor
-workbook and Process document. These pages do not request public market data or
-substitute proprietary readings. Earlier workbook mappings remain available for
-their original layout, in a separate import profile.
+Margin Debt, Bull vs Bear, BTC, Gold to Oil, NDR, Intra-Sector Spread and Trend Following use the saved values in the latest workbook. Review tables show every row and chart colors follow the workbook.
+
+## Load the file in the dashboard
+
+1. Open one of the seven pages or choose **Workbook Administration**.
+2. Expand **Load a saved Excel workbook**, select the latest `.xlsx` and click **Use this workbook**.
+3. Navigate between pages in the same browser session. To replace the workbook, load the newly saved file. Use **Remove uploaded workbook** to switch back to the configured source.
+
+The upload is held in the current dashboard session. Load the file again in a new session. Configure a server file below for automatic reloads or a shared source.
 
 ## Run with the updated workbook
 
@@ -38,7 +43,7 @@ environment path as well to enable subsequent save detection in the app.
 Open **Empirical → Intra-Sector Spread / Trend Following** or **Market → Gold to
 Oil / NDR**. The local routes are `/intra-sector-spread`, `/trend-following`,
 `/gold-to-oil` and `/ndr`. No network ingestion command is needed for these pages.
-The existing public Margin Debt, Bull vs Bear and BTC pages remain independent.
+Margin Debt, Bull vs Bear and BTC use the saved workbook ratios, Bloomberg total-return study and BTC coverage table by default. Their Data source selector offers the earlier independent public calculations.
 
 ## Data and calculations
 
@@ -56,8 +61,8 @@ and Brent dates must match. The averaging population follows the saved
 missing required price makes the affected ratio and mean unavailable; it does
 not shorten the averaging population silently.
 
-The uploaded Gold display panel contains conflicting saved values and a
-formula/cache contradiction. The dashboard calculates ratio = gold / Brent,
+The Gold display panel can contain cached figures that disagree with its inputs.
+The dashboard calculates ratio = gold / Brent,
 implied gold = mean ratio × Brent, implied Brent = gold / mean ratio, and
 change = implied / current − 1 from the workbook's same-date source inputs.
 It compares these with the saved calculation/summary cells and exposes the

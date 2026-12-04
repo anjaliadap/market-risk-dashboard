@@ -1528,17 +1528,25 @@
         "Margin Debt"
       ],
       "notes": [
-        "Mixed manual FINRA and Bloomberg inputs; saved unit conversions and benchmarks retained."
+        "Saved workbook ratios use its own FINRA margin debt, GDP and Wilshire market capitalization inputs. No Federal Reserve equity-value proxy or external feed is substituted.",
+        "The benchmark table is in USD billions; changes versus prior peaks and troughs are fractions displayed as percentages. The source marks manually maintained inputs in red.",
+        "GDP ratios use the saved quarter-end observations and unit conversions. Market-cap ratios include the separately saved current row, where the workbook may carry the latest available margin debt forward.",
+        "TODAY() is a saved calculation date, not proof of the release or quote timestamp. Refresh authorized Bloomberg formulas and manual inputs in Excel, recalculate, and save to update."
       ],
       "tables": [
         {
           "id": "margin_benchmarks",
-          "title": "Margin Benchmarks",
+          "title": "Margin Debt Benchmarks (USD billions)",
           "sheet": "Margin Debt",
           "range": "B4:G16",
           "date_cell": null,
           "expected_headers": {
-            "F4": "Relative to"
+            "F4": "Relative to",
+            "B5": "Margin Debt",
+            "D5": "Peak",
+            "E5": "Trough",
+            "F5": "Prior Peak",
+            "G5": "Prior Trough"
           },
           "display_columns": [
             [
@@ -1562,8 +1570,12 @@
               "Prior trough"
             ]
           ],
-          "header_row": 4,
-          "follow_header": false
+          "header_row": 5,
+          "follow_header": false,
+          "header_rows": [
+            4,
+            5
+          ]
         }
       ],
       "charts": [
@@ -1596,7 +1608,9 @@
               "y_title": "Margin Debt/GDP",
               "trendline": null,
               "name_sheet": "Margin Debt",
-              "name_cell": "N3"
+              "name_cell": "N3",
+              "color": "#4C0038",
+              "dash": "solid"
             },
             {
               "id": "margin_debt_0_1",
@@ -1623,7 +1637,9 @@
               "y_title": "Avg",
               "trendline": null,
               "name_sheet": "Margin Debt",
-              "name_cell": "O3"
+              "name_cell": "O3",
+              "color": "#7BCBB6",
+              "dash": "solid"
             }
           ]
         },
@@ -1656,7 +1672,10 @@
               "y_title": "Margin Debt/Market Cap",
               "trendline": null,
               "name_sheet": "Margin Debt",
-              "name_cell": "T3"
+              "name_cell": "T3",
+              "rolling_date_column": "AC",
+              "color": "#4C0038",
+              "dash": "solid"
             },
             {
               "id": "margin_debt_1_1",
@@ -1683,7 +1702,10 @@
               "y_title": "Avg",
               "trendline": null,
               "name_sheet": "Margin Debt",
-              "name_cell": "U3"
+              "name_cell": "U3",
+              "rolling_date_column": "AC",
+              "color": "#7BCBB6",
+              "dash": "solid"
             }
           ]
         }
@@ -2026,17 +2048,18 @@
     },
     "Bull vs Bear": {
       "sheets": [
-        "Bull vs Bear",
-        "AAII Bull"
+        "Bull vs Bear"
       ],
       "notes": [
-        "Saved decile and win-rate tables; missing/error returns remain unavailable. Hidden AAII Bull chart retained as existing auxiliary content.",
-        "Refresh in authorized Excel where required, recalculate and save. Appended chart observations are read through contiguous source dates."
+        "These are the supplied workbook's AAII bull-minus-bear observations, percentile/decile assignments, S&P 500 forward-performance tables and current reading. No public sentiment or price-return substitute is used.",
+        "Forward-return observations are saved workbook values. The Bloomberg formulas use SPX CUST_TRR_RETURN_HOLDING_PER with the workbook's 30, 90, 180 and 365-day endpoint dates, rather than newly calculated calendar-month returns.",
+        "The positive-return table uses the workbook's 12-month returns. Its Count denominator includes all assigned decile observations, including observations without a completed 12-month return; it is not recalculated as a mature-observations-only probability.",
+        "Blank or failed forward returns remain unavailable. The Current row retains its saved decile and blank future horizons. Earlier auxiliary AAII Bull material is not included in this bull-minus-bear page."
       ],
       "tables": [
         {
           "id": "sentiment_deciles",
-          "title": "Sentiment Deciles",
+          "title": "S&P 500 Forward Performance by Bull\u2013Bear Decile",
           "sheet": "Bull vs Bear",
           "range": "AA4:AF16",
           "date_cell": null,
@@ -2079,7 +2102,7 @@
         },
         {
           "id": "sentiment_win_rate",
-          "title": "Sentiment Win Rate",
+          "title": "12-Month Positive Returns (Workbook Counts)",
           "sheet": "Bull vs Bear",
           "range": "AA19:AD29",
           "date_cell": null,
@@ -2141,7 +2164,10 @@
               "y_title": "Bull - Bear",
               "trendline": null,
               "name_sheet": "Bull vs Bear",
-              "name_cell": "I4"
+              "name_cell": "I4",
+              "rolling_date_column": "B",
+              "color": "#4C0038",
+              "dash": "solid"
             },
             {
               "id": "bull_vs_bear_0_1",
@@ -2168,70 +2194,12 @@
               "y_title": "Current",
               "trendline": null,
               "name_sheet": "Bull vs Bear",
-              "name_cell": "L4"
+              "name_cell": "L4",
+              "rolling_date_column": "B",
+              "color": "#7BCBB6",
+              "dash": "solid"
             }
           ]
-        },
-        {
-          "id": "aaii_bull_0",
-          "title": "AAII Bull Index 1987-Present",
-          "series": [
-            {
-              "id": "aaii_bull_0_0",
-              "name": "AAII Bull",
-              "role": "metric",
-              "sheet": "AAII Bull",
-              "values": "C20:C2047",
-              "date_sheet": "AAII Bull",
-              "dates": "B20:B2047",
-              "kind": "LineChart",
-              "secondary": false,
-              "unit": "General",
-              "value_type": "number",
-              "date_type": "excel_date",
-              "allow_duplicate_dates": false,
-              "expected_number_format": "General",
-              "allowed_number_formats": [
-                "General"
-              ],
-              "allow_forward": false,
-              "period_labels_row": null,
-              "extend": true,
-              "x_title": "",
-              "y_title": "AAII Bull",
-              "trendline": null,
-              "name_sheet": "AAII Bull",
-              "name_cell": "C19"
-            },
-            {
-              "id": "aaii_bull_0_1",
-              "name": "Current",
-              "role": "metric",
-              "sheet": "AAII Bull",
-              "values": "D20:D2047",
-              "date_sheet": "AAII Bull",
-              "dates": "B20:B2047",
-              "kind": "LineChart",
-              "secondary": false,
-              "unit": "General",
-              "value_type": "number",
-              "date_type": "excel_date",
-              "allow_duplicate_dates": false,
-              "expected_number_format": "General",
-              "allowed_number_formats": [
-                "General"
-              ],
-              "allow_forward": false,
-              "period_labels_row": null,
-              "extend": true,
-              "x_title": "",
-              "y_title": "Current",
-              "trendline": null,
-              "name_sheet": "AAII Bull",
-              "name_cell": "D19"
-            }
-          ],
-          "auxiliary": true
         }
       ]
     },
@@ -2401,18 +2369,31 @@
         "BTC"
       ],
       "notes": [
-        "D4 Bitcoin position, D8 debt/preferred sum, D15 cost basis manually maintained from Strategy Analytics/Ledger. D5 Bloomberg BTC price; D6:D16 cached PCM - Monthly Market & Risk Monitor outputs; USD millions vs USD/BTC preserved."
+        "All values come from this workbook's saved BTC sheet. Its manually maintained Bitcoin position, debt plus preferred and cost basis are retained alongside the saved Bloomberg XBTUSD price.",
+        "BTC position is a Bitcoin count. BTC Price, Cost Basis and BTC Price for 1:1 Debt Coverage are USD per BTC. BTC Market Value, Total Debt + Preferred and Gain/Loss are USD millions. Loan to Value and Downside are percentages; BTC/Debt Coverage is a multiple.",
+        "The sheet has no observation date. A file save or a date on another sheet does not establish when the holdings, financing or Bloomberg price were updated.",
+        "No live Coinbase or Strategy feed is joined to these saved values. Refresh the authorized workbook inputs, recalculate, and save to update."
       ],
       "charts": [],
       "tables": [
         {
           "id": "btc_coverage",
-          "title": "Btc Coverage",
+          "title": "MSTR BTC Holdings Market Value to Debt Coverage",
           "sheet": "BTC",
           "range": "B3:E16",
           "date_cell": null,
           "expected_headers": {
-            "B3": "MSTR BTC Holdings Market Value to Debt Coverage"
+            "B3": "MSTR BTC Holdings Market Value to Debt Coverage",
+            "B4": "BTC Position",
+            "B5": "BTC Price",
+            "B6": "BTC Market Value",
+            "B8": "Total Debt + Preferred",
+            "B9": "Loan to Value",
+            "B10": "BTC/Debt Coverage",
+            "B12": "BTC Price for 1:1 Debt Coverage",
+            "B13": "Downside vs Current Price",
+            "B15": "Cost Basis",
+            "B16": "Gain/Loss"
           },
           "display_columns": [
             [
@@ -2424,7 +2405,8 @@
               "Saved value"
             ]
           ],
-          "signal_column": null
+          "signal_column": null,
+          "header_row": 3
         }
       ]
     },

@@ -1,10 +1,10 @@
 # Market & Risk Intelligence Platform
 
-Python 3.12 / Streamlit research application with saved Excel ingestion and independent public-data providers. The sponsor workbook mapping covers 18 sections (19 substantive worksheets), including 46 interactive charts and 8 tables. Margin Debt, Bull vs Bear, and BTC open with public-source calculations by default; their source selector also offers the imported workbook's saved view when a validated import exists. Other mapped sections retain the existing workbook-first behavior. Independent FRED comparisons and analyst assumption tools remain available.
+Python 3.12 / Streamlit research application with saved Excel ingestion and independent public-data providers. Margin Debt, Bull vs Bear and BTC open with the saved workbook. Their source selector offers independent public calculations for comparison.
 
 The three public views include validated calculations, source dates, refresh status and CSV exports. The market-cap comparison uses a labeled Federal Reserve proxy, and AAII forward-return comparisons use price returns rather than Bloomberg total returns. Start with [INTEGRATION.md](INTEGRATION.md) for setup and methodology. See the [workbook audit](docs/excel_integration_map.md), [source coverage](docs/data_coverage.md) and [local workbook operations guide](docs/excel_operations.md) for saved-workbook behavior and remaining dependencies. Supply, Financing and Workbook Administration remain navigable.
 
-Gold to Oil, NDR, Intra-Sector Spread and Trend Following use the updated sponsor workbook through a separate saved-workbook import profile. These four pages do not use public substitutes. See [updated workbook pages](PROCESS_PAGES.md) to configure the latest source, migrate the database, import it and maintain monthly updates. Gold display inconsistencies are checked against same-date workbook inputs; proprietary model readings retain their saved values.
+For a review without server setup, open **Workbook Administration → Load a saved Excel workbook**. Select the latest file and click **Use this workbook**. The browser session uses that upload on Margin Debt, Bull vs Bear, BTC, Gold to Oil, NDR, Intra-Sector Spread and Trend Following. Load the file again in a new session. For ongoing updates, see [saved workbook setup](PROCESS_PAGES.md).
 
 ## Local setup (Windows PowerShell)
 
@@ -13,7 +13,6 @@ Install Python 3.12 and [uv](https://docs.astral.sh/uv/). From this repository:
 ```powershell
 uv sync --frozen
 uv run alembic upgrade head
-uv run python -m scripts.refresh_workbook_sections
 uv run streamlit run dashboard/app.py
 ```
 
