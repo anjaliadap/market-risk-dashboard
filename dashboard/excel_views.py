@@ -1,5 +1,8 @@
 """Reusable sponsor-table and Plotly rendering; all cell mappings live outside the UI."""
 
+import re
+from decimal import ROUND_HALF_UP, Decimal
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -12,6 +15,7 @@ from dashboard.styles.theme import (
     NEGATIVE,
     SURFACE,
     TEXT,
+    WORKBOOK_CHART_COLORS,
     base_table_style,
     financial_table,
     page_header,
@@ -20,19 +24,36 @@ from dashboard.styles.theme import (
     signed_style,
     style_figure,
     theme_for,
+    workbook_table,
 )
+from dashboard.workbook_upload import render_upload_controls
 from src import provenance
 from src.excel_sync import latest_import, poll_workbook, workbook_file_status
 from src.providers.excel import load_mapping
 from src.settings import settings
 
 
-def format_cell(cell):
+def format_cell(cell, *, source_precision=False):
     value, fmt = cell["value"], cell["format"]
     if value is None:
         return ""
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         return str(value)
+    if source_precision and fmt.strip().lower() != "general":
+        positive = fmt.split(";", 1)[0]
+        digits = re.search(r"\.([0#]+)", positive)
+        precision = len(digits[1]) if digits else 0
+        if "%" in positive:
+            amount = Decimal(str(value)) * 100
+            suffix = "%"
+        else:
+            amount = Decimal(str(value))
+            suffix = "×" if re.search(r'(?i)(?:"[x×]"|\\[x×])', positive) else ""
+        prefix = "$" if "$" in positive else ""
+        rounded = abs(amount).quantize(Decimal(1).scaleb(-precision), ROUND_HALF_UP)
+        sign = "-" if amount < 0 and rounded != 0 else ""
+        separator = "," if "," in positive else ""
+        return f"{sign}{prefix}{rounded:{separator}.{precision}f}{suffix}"
     if "%" in fmt:
         decimals = len(fmt.split("%", 1)[0].split(".")[-1]) if "." in fmt else 0
         return f"{value:.{min(decimals, 3)}%}"
@@ -42,17 +63,25 @@ def format_cell(cell):
     return prefix + f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-def build_figure(chart):
+def build_figure(chart, *, workbook_style=False):
     secondary = any(s["secondary"] for s in chart["series"])
     fig = make_subplots(specs=[[{"secondary_y": secondary}]])
     axis_formats = {False: [], True: []}
     markers = []
-    for series in chart["series"]:
+    for index, series in enumerate(chart["series"]):
         points = series["points"]
         x = [p["date"] for p in points]
         y = [p["value"] for p in points]
         custom = [
-            [p["cell"], "Forward estimate" if p["forward"] else "Saved history"] for p in points
+            [
+                p["cell"],
+                "Forward estimate"
+                if p["forward"]
+                else "Saved current reading"
+                if p.get("rolling_current")
+                else "Saved history",
+            ]
+            for p in points
         ]
         number = (
             "%{y:.1%}"
@@ -70,7 +99,11 @@ def build_figure(chart):
             + number
             + "<br>%{customdata[1]}<br>Source cell %{customdata[0]}<extra>%{fullData.name}</extra>",
         }
-        color = series_color(series["name"])
+        color = (
+            series.get("color") or WORKBOOK_CHART_COLORS[index % len(WORKBOOK_CHART_COLORS)]
+            if workbook_style
+            else series_color(series["name"])
+        )
         # Excel uses narrow full-height bars to mark the last reported quarter.
         # Render those as a proper vertical marker, leaving the financial series untouched.
         marker_series = series.get("role") == "reported_marker"
@@ -82,9 +115,10 @@ def build_figure(chart):
         if "Bar" in series["kind"]:
             trace = go.Bar(**common, marker_color=color)
         else:
-            trace = go.Scatter(
-                **common, mode="lines", connectgaps=False, line={"color": color, "width": 1.6}
-            )
+            line = {"color": color, "width": 2 if workbook_style else 1.6}
+            if workbook_style and series.get("dash"):
+                line["dash"] = series["dash"]
+            trace = go.Scatter(**common, mode="lines", connectgaps=False, line=line)
         trace.meta = {"sources": saved_sources(series)}
         fig.add_trace(trace, secondary_y=series["secondary"] if secondary else None)
         axis_formats[series["secondary"]].append(series["unit"])
@@ -109,7 +143,7 @@ def build_figure(chart):
         legend={"orientation": "h", "y": -0.22},
         margin={"l": 40, "r": 40, "t": 55, "b": 65},
     )
-    return style_figure(fig)
+    return fig if workbook_style else style_figure(fig)
 
 
 def render_section(title):
@@ -161,26 +195,59 @@ def render_section(title):
             )
         return False
     section_notice(title)  # Out-of-date warning when this section is kept from an earlier import.
+    _render_saved_section(title, saved)
+    return True
+
+
+def render_review_market_section(title, saved, *, uploaded=False):
+    """Render the saved Market tab selected for this session."""
+    snapshot = (saved or {}).get("snapshot") or {}
+    if title not in snapshot.get("sections", {}):
+        reason = snapshot.get("rejected_sections", {}).get(title)
+        if reason:
+            st.warning(f"{title} could not be read from this workbook. {reason}")
+        return False
+    retained = snapshot.get("retained_sections", {}).get(title)
+    if retained:
+        st.warning(
+            f"The latest workbook did not update this section. Showing the previous saved values. {retained['reason']}"
+        )
+    _render_saved_section(title, saved, workbook_style=True, uploaded=uploaded)
+    return True
+
+
+def _render_saved_section(title, saved, *, workbook_style=False, uploaded=False):
     section = saved["snapshot"]["sections"][title]
-    st.caption(
-        f"Primary source: PCM - Monthly Market & Risk Monitor · imported {saved['time']} UTC · Bloomberg refresh time unknown"
-    )
+    source = "Workbook uploaded for this session" if uploaded else "Saved Excel workbook"
+    imported = str(saved["time"]).replace("T", " ").split(".", 1)[0].removesuffix("+00:00")
+    st.caption(f"{source} · Imported {imported} UTC")
     st.caption(
         "Saved calculations and benchmarks are preserved. Forward estimates are distinguished from reported history."
     )
     for table in section["tables"]:
         st.subheader(table["title"])
-        financial_table(
-            table_frame(table),
-            hide_index=True,
-            width="stretch",
-            alt=table["title"],
-            column_config=table_columns(table),
-        )
+        if workbook_style:
+            workbook_table(
+                table_frame(table, mapped_headers=True, workbook_style=True), alt=table["title"]
+            )
+        else:
+            financial_table(
+                table_frame(table),
+                hide_index=True,
+                width="stretch",
+                alt=table["title"],
+                column_config=table_columns(table),
+            )
         st.caption(
             f"Source: {provenance.describe(saved_sources(table))} · sheet {table['sheet']} · as of {table['as_of'] or 'not supplied (undated snapshot)'} · number formats retained"
         )
-    columns = st.columns(2) if len(section["charts"]) > 1 else [st.container()]
+        if workbook_style and title == "BTC":
+            st.caption(
+                "Market value, debt plus preferred, and gain or loss are in USD millions. Prices and cost basis are in USD per BTC."
+            )
+    columns = (
+        st.columns(2) if len(section["charts"]) > 1 and not workbook_style else [st.container()]
+    )
     for i, chart in enumerate(section["charts"]):
         with columns[i % len(columns)]:
             valid = [
@@ -190,9 +257,14 @@ def render_section(title):
                 if p["value"] is not None and not p["forward"]
             ]
             research_chart(
-                build_figure(chart), theme_for(title), width="stretch", key="excel_" + chart["id"]
+                build_figure(chart, workbook_style=workbook_style),
+                theme_for(title),
+                width="stretch",
+                key="excel_" + chart["id"],
+                workbook_style=workbook_style,
             )
-            st.caption(f"Latest valid history: {max(valid) if valid else 'unavailable'}")
+            label = "Latest saved point" if workbook_style else "Latest valid history"
+            st.caption(f"{label}: {max(valid) if valid else 'unavailable'}")
             if any(
                 p["value"] is None
                 for s in chart["series"]
@@ -208,19 +280,19 @@ def render_section(title):
         st.caption(
             "Fixed source ranges reproduce the PCM - Monthly Market & Risk Monitor's saved charts; review the central mapping after extending Excel histories."
         )
-    return True
 
 
-def table_frame(table, *, mapped_headers=False):
+def table_frame(table, *, mapped_headers=False, workbook_style=False):
     columns = table.get("display_columns")
     if not columns:
         return pd.DataFrame([[format_cell(c) for c in row] for row in table["rows"]])
     values, styles = [], []
+    header_rows = table.get("header_rows", [table.get("header_row")])
     for row in table["rows"]:
         if (
             mapped_headers
             and row
-            and table.get("header_row") == int("".join(filter(str.isdigit, row[0]["cell"])))
+            and int("".join(filter(str.isdigit, row[0]["cell"]))) in header_rows
         ):
             continue
         cells = {"".join(filter(str.isalpha, c["cell"])): c for c in row}
@@ -245,7 +317,7 @@ def table_frame(table, *, mapped_headers=False):
         )
         for (col, _), cell in zip(columns, visible, strict=True):
             number = isinstance(cell["value"], (int, float)) and not isinstance(cell["value"], bool)
-            text = format_cell(cell)
+            text = format_cell(cell, source_precision=workbook_style)
             heatmap = number and (
                 (mapped_headers and col in table.get("heatmap_columns", ()))
                 or (
@@ -263,10 +335,16 @@ def table_frame(table, *, mapped_headers=False):
                 if len(values) % 2
                 else SURFACE
             )
+            if workbook_style:
+                fill = str(cell.get("fill_color") or "")
+                if re.fullmatch(r"[0-9a-fA-F]{6}|[0-9a-fA-F]{8}", fill):
+                    background = "#" + fill[-6:]
+                if background.upper() in {"#4C0038", "#581C46", "#455667", "#253746"}:
+                    color = "#FFFFFF"
             style = f"color: {color}; background-color: {background}; text-align: {'right' if number else 'left'}"
             if heatmap:
                 style += "; " + signed_style(cell["value"])
-            if benchmark:
+            if benchmark or (workbook_style and cell.get("font_bold")):
                 style += "; font-weight: 700"
             if signal and col == current_column:
                 text += " · Signal present"
@@ -326,6 +404,9 @@ def render_administration():
         st.warning("Source file unavailable; last valid snapshot retained: " + file_status["error"])
     if st.button("Reimport Workbook", disabled=not bool(settings.excel_workbook_path)):
         st.info(poll_workbook(force=True))
+    render_upload_controls(
+        key_prefix="administration_upload", expanded=not bool(settings.excel_workbook_path)
+    )
     latest = latest_import()
     valid = latest_import(success_only=True)
     if latest:

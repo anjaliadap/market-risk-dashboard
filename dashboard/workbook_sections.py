@@ -6,7 +6,14 @@ import streamlit as st
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from dashboard.styles.theme import Theme, financial_table, research_chart
+from dashboard.styles.theme import (
+    WORKBOOK_MINT,
+    WORKBOOK_PLUM,
+    Theme,
+    base_table_style,
+    research_chart,
+    workbook_table,
+)
 from src.analytics.btc import coverage_snapshot
 from src.analytics.margin_debt import peak_comparison, quarterly_ratio
 from src.analytics.sentiment import decile_returns, spread_history
@@ -95,7 +102,7 @@ def _margin(histories, theme):
         f"Reference month {debt.index[-1]:%B %Y} · FINRA publishes monthly, usually in the following month."
     )
     st.subheader("Historical peak and trough comparisons")
-    financial_table(peak_comparison(debt.iloc[-1]), theme)
+    workbook_table(peak_comparison(debt.iloc[-1]), alt="Historical margin debt peaks and troughs")
     st.caption(
         "Historical peaks and troughs are the workbook's rounded reference figures, USD billions. Current comparisons use the 2021 peak (USD 919bn) and subsequent trough (USD 607bn). These references do not identify new cycles automatically."
     )
@@ -128,12 +135,21 @@ def _margin(histories, theme):
                 f"Matched quarter end {frame.index[-1]:%d %b %Y} · {len(frame)} observations"
             )
             figure = go.Figure()
-            for field, name in [("ratio_pct", "Ratio"), ("historical_mean_pct", "Historical mean")]:
+            for field, name, color in [
+                ("ratio_pct", "Ratio", WORKBOOK_PLUM),
+                ("historical_mean_pct", "Historical mean", WORKBOOK_MINT),
+            ]:
                 figure.add_trace(
-                    go.Scatter(x=frame.index, y=frame[field], name=name, connectgaps=False)
+                    go.Scatter(
+                        x=frame.index,
+                        y=frame[field],
+                        name=name,
+                        connectgaps=False,
+                        line={"color": color, "width": 2.5},
+                    )
                 )
             figure.update_yaxes(title="Percent", ticksuffix="%")
-            research_chart(figure, theme)
+            research_chart(figure, theme, workbook_style=True)
             _download(frame, "margin_" + key.lower())
     st.caption(
         "Ratios match the quarter-end margin month to the same reported quarter. GDP is nominal USD billions at a seasonally adjusted annual rate; FINRA and Fed equity levels are USD millions. No missing month is carried forward. Historical means use all matched observations shown by each source, and current revised GDP/Fed data are descriptive."
@@ -162,11 +178,14 @@ def _sentiment(histories, theme):
         go.Scatter(x=frame.index, y=frame.spread_pp, name="AAII bull − bear", connectgaps=False)
     )
     figure.add_hline(
-        y=latest.spread_pp, line_color="#73BDA7", line_dash="dash", annotation_text="Latest spread"
+        y=latest.spread_pp,
+        line_color=WORKBOOK_MINT,
+        line_dash="dash",
+        annotation_text="Latest spread",
     )
     figure.update_layout(title="AAII bull − bear spread")
     figure.update_yaxes(title="Percentage points")
-    research_chart(figure, theme)
+    research_chart(figure, theme, workbook_style=True)
     price_key = "AAII_SP500_WEEKLY_CLOSE"
     if price_key in histories:
         summary, detail = decile_returns(frame, histories[price_key].value)
@@ -180,7 +199,7 @@ def _sentiment(histories, theme):
             "Sentiment",
             ["Bearish" if d == 1 else "Bullish" if d == 10 else "" for d in shown.index],
         )
-        styled = shown.style.format(
+        styled = base_table_style(shown).format(
             {c: "{:+.2f}" for c in shown.select_dtypes("number")}, na_rep="—"
         )
         styled = styled.apply(
@@ -192,9 +211,11 @@ def _sentiment(histories, theme):
             ],
             axis=1,
         )
-        st.dataframe(styled, width="stretch")
+        workbook_table(styled, hide_index=False, alt="Forward price returns by sentiment decile")
         with st.expander("Valid sample counts and share of positive returns"):
-            financial_table(summary.reset_index(), theme)
+            workbook_table(
+                summary.reset_index(), alt="Sentiment return sample counts and frequencies"
+            )
         _download(detail, "aaii_spread_and_forward_price_returns")
         st.download_button(
             "Download decile statistics", summary.to_csv(), "aaii_decile_statistics.csv", "text/csv"
@@ -251,7 +272,7 @@ def _btc(histories, theme):
         ("Unrealized gain / loss", result["gain_loss_usdm"], "USD millions"),
     ]
     table = pd.DataFrame(fields, columns=["Metric", "Value", "Units"])
-    styled = table.style.format({"Value": "{:,.2f}"}, na_rep="—")
+    styled = base_table_style(table).format({"Value": "{:,.2f}"}, na_rep="—")
     styled = styled.apply(
         lambda row: [
             "background-color: #DDF1E9; font-weight: 600"
@@ -263,7 +284,7 @@ def _btc(histories, theme):
         ],
         axis=1,
     )
-    st.dataframe(styled, hide_index=True, width="stretch", height=430, row_height=36)
+    workbook_table(styled, alt="BTC holdings coverage")
     st.download_button(
         "Download BTC coverage table", table.to_csv(index=False), "btc_coverage.csv", "text/csv"
     )
@@ -303,7 +324,7 @@ def render_workbook_section(title):
         )
     {"Margin Debt": _margin, "Bull vs Bear": _sentiment, "BTC": _btc}[title](histories, theme)
     with st.expander("Sources, freshness and validation status", expanded=not bool(histories)):
-        financial_table(statuses, theme)
+        workbook_table(statuses, alt="Public data source status")
         st.caption(
             "Public source downloads are validated before saving. Related AAII and Strategy fields are committed together. On failure, prior valid observations are retained and the failure remains visible. Quote source times are provided where available; other release dates are not inferred from observation dates."
         )

@@ -24,6 +24,8 @@ def render_page(title):
     script = f"""from unittest.mock import patch
 import runpy
 with patch('streamlit.navigation'), patch('src.refresh.enqueue'), patch('dashboard.workbook_sections.enqueue'):
+    import streamlit as st
+    st.session_state["section_source_" + {title!r}] = "Public data (automatic updates)"
     namespace = runpy.run_path({str(ROOT / "dashboard/app.py")!r})
     namespace['render']({title!r})
 """
@@ -35,11 +37,11 @@ def metrics(app):
 
 
 def status_table(app):
-    return next(table.value for table in app.dataframe if "Status" in table.value.columns)
+    return next(table.value for table in app.table if "Status" in table.value.columns)
 
 
 def btc_table(app):
-    return next(table.value for table in app.dataframe if "Metric" in table.value.columns)
+    return next(table.value for table in app.table if "Metric" in table.value.columns)
 
 
 @pytest.fixture
@@ -142,12 +144,12 @@ def test_populated_workbook_page_outputs(
     assert app.title[0].value == title
     assert metrics(app) == expected_metrics
     assert len(app.get("plotly_chart")) == charts
-    assert len(app.dataframe) == tables
+    assert len(app.table) == tables
     statuses = status_table(app)
     assert len(statuses) == len(workbook_sections.PAGE_IDS[title])
     assert not statuses.Status.str.contains("UNAVAILABLE|failed", case=False).any()
     if title == "Bull vs Bear":
-        returns = next(table.value for table in app.dataframe if "Sentiment" in table.value.columns)
+        returns = next(table.value for table in app.table if "Sentiment" in table.value.columns)
         assert len(returns) == 10
         assert returns.loc[1, "Sentiment"] == "Bearish"
         assert returns.loc[10, "Sentiment"] == "Bullish"
@@ -187,7 +189,7 @@ def test_missing_company_input_suppresses_coverage_outputs(populated_sections):
     app = render_page("BTC")
     assert not app.exception
     assert not app.metric
-    assert not any("Metric" in table.value.columns for table in app.dataframe)
+    assert not any("Metric" in table.value.columns for table in app.table)
     assert any("Coverage calculations await" in info.value for info in app.info)
 
 
@@ -224,7 +226,7 @@ def test_incoherent_company_vintages_suppress_coverage(populated_sections):
     assert not app.exception
     assert not app.metric
     assert any("one source snapshot" in warning.value for warning in app.warning)
-    assert not any("Metric" in table.value.columns for table in app.dataframe)
+    assert not any("Metric" in table.value.columns for table in app.table)
 
 
 def test_one_company_field_revision_preserves_group_coherence_and_coverage_table(
@@ -248,24 +250,24 @@ def test_one_company_field_revision_preserves_group_coherence_and_coverage_table
 
 
 @pytest.mark.parametrize("title", list(workbook_sections.PAGE_IDS))
-def test_imported_workbook_remains_selectable_on_public_sections(title):
+def test_market_pages_default_to_workbook_and_offer_public_data(title):
     script = f"""from unittest.mock import patch
 import runpy
 import streamlit as st
 with patch('streamlit.navigation'), patch('src.refresh.enqueue'), patch('dashboard.workbook_sections.enqueue'):
     namespace = runpy.run_path({str(ROOT / "dashboard/app.py")!r})
-    def saved_workbook(name):
+    def saved_workbook(name, saved, *, uploaded):
         st.info('Imported snapshot for ' + name)
         return True
     # run_path returns a copy; patch the globals actually used by the renderer.
-    with patch.dict(namespace['render'].__globals__, render_section=saved_workbook):
+    with patch.dict(namespace['render'].__globals__, render_review_market_section=saved_workbook):
         namespace['render']({title!r})
 """
     app = AppTest.from_string(script).run(timeout=30)
     assert not app.exception
-    assert app.radio[0].value == "Public data (automatic updates)"
-    assert not any("Imported snapshot for" in info.value for info in app.info)
-    app.radio[0].set_value("Imported workbook snapshot").run(timeout=30)
-    assert not app.exception
+    assert app.radio[0].value == "Imported workbook snapshot"
     assert any("Imported snapshot for " + title == info.value for info in app.info)
     assert not app.metric
+    app.radio[0].set_value("Public data (automatic updates)").run(timeout=30)
+    assert not app.exception
+    assert not any("Imported snapshot for" in info.value for info in app.info)

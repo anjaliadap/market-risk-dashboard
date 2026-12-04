@@ -18,8 +18,7 @@ uv run python -m scripts.refresh_workbook_sections
 uv run streamlit run dashboard/app.py
 ```
 
-Open Market → Margin Debt, Bull vs Bear, or BTC. These pages default to public data;
-the Data source selector also preserves access to the imported workbook snapshot.
+Open Market → Margin Debt, Bull vs Bear, or BTC and choose **Public data (automatic updates)** to see the independent calculations documented here. The pages open with the saved workbook. To load the latest workbook for your session, see [saved workbook setup](PROCESS_PAGES.md).
 The first refresh requires outbound HTTPS.
 No Bloomberg terminal, user login, paid feed or user-provided API key is required for these
 providers. Public endpoint availability and publisher terms still apply. Data downloads are

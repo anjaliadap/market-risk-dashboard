@@ -28,6 +28,11 @@ POSITIVE_BG = CONFIG["greenBackgroundColor"]
 NEGATIVE_BG = CONFIG["redBackgroundColor"]
 WARNING_BG = CONFIG["yellowBackgroundColor"]
 PALETTE = tuple(CONFIG["chartCategoricalColors"])
+WORKBOOK_PLUM = "#4C0038"
+WORKBOOK_MINT = "#7BCBB6"
+WORKBOOK_SLATE = "#253746"
+WORKBOOK_GRAY = "#808080"
+WORKBOOK_CHART_COLORS = (WORKBOOK_PLUM, WORKBOOK_MINT, WORKBOOK_SLATE, WORKBOOK_GRAY)
 
 
 @dataclass(frozen=True)
@@ -178,6 +183,19 @@ def financial_table(frame, theme=None, **kwargs):
     )
 
 
+def workbook_table(frame, *, alt=None, hide_index=True):
+    """Display a complete worksheet summary in the page flow."""
+    if isinstance(frame, Styler):
+        styled = frame
+    else:
+        numeric = frame.select_dtypes(include="number").columns
+        styled = base_table_style(frame).format(dict.fromkeys(numeric, "{:,.2f}"), na_rep="—")
+    with st.container(
+        key="workbook_table_" + hashlib.sha256((alt or "table").encode()).hexdigest()[:12]
+    ):
+        st.table(styled, width="stretch", height="content", hide_index=hide_index, alt=alt)
+
+
 def series_color(name):
     """Identity-based colors stay the same across sections, unlike trace-index colors."""
     text = str(name).strip().lower().replace("_", " ")
@@ -203,7 +221,7 @@ def series_color(name):
     )
 
 
-def style_figure(figure, theme=None):
+def style_figure(figure, theme=None, *, workbook_style=False):
     """Explicit foregrounds avoid Streamlit/Plotly theme mixing. Keep existing axis units."""
     figure.update_layout(
         template="plotly_white",
@@ -227,23 +245,42 @@ def style_figure(figure, theme=None):
             "y": -0.22,
             "x": 0,
         },
-        colorway=list(PALETTE),
+        colorway=list(WORKBOOK_CHART_COLORS if workbook_style else PALETTE),
         margin={"l": 50, "r": 50, "t": 70, "b": 95},
         height=420,
         hovermode="x unified",
     )
     dashes = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot"]
     for index, trace in enumerate(figure.data):
-        color = series_color(trace.name or index)
+        color = (
+            WORKBOOK_CHART_COLORS[index % len(WORKBOOK_CHART_COLORS)]
+            if workbook_style
+            else series_color(trace.name or index)
+        )
         if trace.type == "scatter":
+            line_color = (trace.line.color or color) if workbook_style else color
+            dash = (trace.line.dash or "solid") if workbook_style else dashes[index % len(dashes)]
             trace.update(
-                line={"color": color, "width": 2, "dash": dashes[index % len(dashes)]},
-                marker={"color": color},
+                line={
+                    "color": line_color,
+                    "width": (trace.line.width or 2) if workbook_style else 2,
+                    "dash": dash,
+                },
+                marker={"color": line_color},
                 hoverlabel={"bgcolor": SURFACE, "font_color": TEXT},
             )
         elif trace.type == "bar":
+            color = (trace.marker.color or color) if workbook_style else color
+            edge_color = (trace.marker.line.color or color) if workbook_style else color
+            edge_width = trace.marker.line.width
             trace.update(
-                marker={"color": color, "line": {"color": color, "width": 1}},
+                marker={
+                    "color": color,
+                    "line": {
+                        "color": edge_color,
+                        "width": edge_width if workbook_style and edge_width is not None else 1,
+                    },
+                },
                 hoverlabel={"bgcolor": SURFACE, "font_color": TEXT},
             )
     figure.update_xaxes(
@@ -265,7 +302,7 @@ def style_figure(figure, theme=None):
         automargin=True,
     )
     for shape in figure.layout.shapes or []:
-        if shape.type == "line":
+        if shape.type == "line" and (not workbook_style or not shape.line.color):
             shape.line.color = NEGATIVE
     return figure
 
@@ -296,7 +333,7 @@ def chart_source_text(figure):
 def research_chart(figure, theme=None, **kwargs):
     caption = kwargs.pop("source", None) or chart_source_text(figure)
     st.plotly_chart(
-        style_figure(figure, theme),
+        style_figure(figure, theme, workbook_style=kwargs.pop("workbook_style", False)),
         width=kwargs.pop("width", "stretch"),
         theme=None,
         alt=kwargs.pop("alt", figure.layout.title.text or "Financial research chart"),

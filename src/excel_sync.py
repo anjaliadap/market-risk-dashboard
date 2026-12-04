@@ -84,11 +84,30 @@ def section_continuity_error(name, old_section, new_section):
         for old in chart["series"]:
             if old.get("role") == "reported_marker":
                 continue  # Presentation marker intentionally moves each reported quarter.
+            # The auxiliary AAII Bull sheet is no longer part of the Bull Less Bear view.
+            if name == "Bull vs Bear" and old["id"] in {"aaii_bull_0_0", "aaii_bull_0_1"}:
+                continue
             if old["id"] not in series:
                 return f"Missing previously imported metric: {old['id']}"
-            new = {p["date"]: p["value"] for p in series[old["id"]]["points"]}
+            new_points = series[old["id"]]["points"]
+            new = {p["date"]: p["value"] for p in new_points}
+            rolling = (
+                new_points[-1] if new_points and new_points[-1].get("rolling_current") else None
+            )
             for point in old["points"]:
                 if point["value"] is not None and new.get(point["date"]) is None:
+                    if (
+                        rolling
+                        and rolling["value"] is not None
+                        and rolling["date"] > point["date"]
+                        and (
+                            point.get("rolling_current")
+                            # Older snapshots lack the flag. The same trailing cell
+                            # with a verified TODAY() date is the rolling observation.
+                            or (point is old["points"][-1] and point["cell"] == rolling["cell"])
+                        )
+                    ):
+                        continue
                     return f"Lost valid saved value: {old['id']} {point['date']}"
     cells = {
         (t["id"], c["cell"]): c["value"]
@@ -197,7 +216,9 @@ def import_workbook(path, mapping=None, force=False, profile="legacy"):
             )
             rejected = snapshot["rejected_sections"]
             if not fresh:
-                raise ValueError("; ".join(f"{name}: {reason}" for name, reason in rejected.items()))
+                raise ValueError(
+                    "; ".join(f"{name}: {reason}" for name, reason in rejected.items())
+                )
         if hashlib.sha256(Path(source).read_bytes()).hexdigest() != digest:
             raise ValueError("Workbook changed during validation; prior snapshot retained")
         status = "partial" if rejected else "success"

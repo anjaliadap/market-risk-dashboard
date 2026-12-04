@@ -5,7 +5,12 @@ from copy import deepcopy
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from dashboard.process_sections import PAGE_TITLES, build_gold_figure, build_trend_figure
+from dashboard.process_sections import (
+    PAGE_TITLES,
+    build_gold_figure,
+    build_spread_figure,
+    build_trend_figure,
+)
 
 
 @pytest.fixture
@@ -172,14 +177,15 @@ def test_gold_uses_futures_axis_and_provider_supplied_implied_values(snapshot):
     app = render_page("Gold to Oil", snapshot)
     assert not app.exception
     assert {item.label: item.value for item in app.metric}["Brent futures (CO1)"] == "$70.00"
-    assert [table.value.iloc[0, 1] for table in app.dataframe] == ["$2,100.00", "$70.00"]
+    assert [table.value.iloc[0, 1] for table in app.table] == ["$2,100.00", "$70.00"]
     assert "front-month futures" in " ".join(item.value for item in app.caption)
 
 
 def test_trend_keeps_quintiles_discrete_and_missing_changes_unavailable(snapshot):
     figure = build_trend_figure(snapshot["sections"]["Trend Following"])
-    assert figure.data[0].line.shape == "hv"
-    assert not figure.data[0].connectgaps
+    assert figure.data[0].type == "bar"
+    assert figure.data[0].marker.color == "#4472C4"
+    assert figure.layout.yaxis.range == (0, 5)
     app = render_page("Trend Following", snapshot)
     assert not app.exception
     metrics = {item.label: item.value for item in app.metric}
@@ -191,10 +197,10 @@ def test_trend_keeps_quintiles_discrete_and_missing_changes_unavailable(snapshot
 def test_ndr_distinguishes_median_return_and_does_not_invent_missing_reading(snapshot):
     app = render_page("NDR", snapshot)
     assert not app.exception
-    table = app.dataframe[0].value.set_index("Model")
+    table = app.table[0].value.set_index("Model")
     assert table.loc["Next year's median gain", "Return basis"] == "Next-year median"
     assert table.loc["Next year's median gain", "Reading"] == "Unavailable"
-    assert app.dataframe[1].value.loc[0, "Status"] == "At or below threshold"
+    assert app.table[1].value.loc[0, "Status"] == "At or below threshold"
     assert "undated saved snapshot" in " ".join(item.value for item in app.caption)
 
 
@@ -214,7 +220,7 @@ def test_failed_new_save_retains_previous_page_and_only_relevant_issues(snapshot
         "Source inconsistencies are shown below; calculated panels use the workbook inputs"
         in warnings
     )
-    checks = next(table.value for table in app.dataframe if "reason" in table.value)
+    checks = next(table.value for table in app.table if "reason" in table.value)
     assert checks.sheet.tolist() == ["Gold to Oil"]
     assert any("Synthetic incomplete save" in item.value for item in app.markdown)
 
@@ -238,7 +244,7 @@ def test_ndr_record_highs_calculator_preserves_labels_formats_and_scenario_dates
     app = render_page("NDR", snapshot)
     assert not app.exception
     assert any(item.label == "Record-highs calculation" for item in app.expander)
-    table = app.dataframe[2].value
+    table = app.table[2].value
     assert table.Measure.tolist() == [
         "S&P 500 YE25",
         "% Gain",
@@ -251,3 +257,20 @@ def test_ndr_record_highs_calculator_preserves_labels_formats_and_scenario_dates
     assert "reference date: 2025-09-30 · target date: 2027-12-31" in captions
     assert "not model forecasts" in captions
     assert "not the update date" in captions
+
+
+def test_workbook_chart_roles_and_colors_survive_shared_theme(snapshot):
+    from dashboard.styles.theme import style_figure
+
+    gold = style_figure(build_gold_figure(snapshot["sections"]["Gold to Oil"]), workbook_style=True)
+    assert [trace.line.color for trace in gold.data] == ["#7BCBB6", "#455667", "#4C0038"]
+    assert all(trace.line.dash == "solid" for trace in gold.data)
+    spread = style_figure(
+        build_spread_figure(snapshot["sections"]["Intra-Sector Spread"]), workbook_style=True
+    )
+    assert spread.data[0].type == "bar"
+    assert spread.data[0].marker.color == "#BFBFBF"
+    assert spread.data[1].line.color == "#F4B183"
+    assert spread.layout.yaxis.range == (0, 100)
+    trend = build_trend_figure(snapshot["sections"]["Trend Following"])
+    assert list(trend.data[0].y) == [2, 4]
